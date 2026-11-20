@@ -1,8 +1,6 @@
-/*
- * Copyright (c) 2026 Thomas Meyer <thomas@familiemeyer.ch>
- * SPDX-License-Identifier: MIT
- */
 #!/bin/bash
+# Copyright (c) 2026 Thomas Meyer <thomas@familiemeyer.ch>
+# SPDX-License-Identifier: MIT
 # Sync only new XML files that don't already exist (either as .xml or .zst compressed)
 
 set -e

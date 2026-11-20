@@ -1,7 +1,5 @@
-/*
- * Copyright (c) 2026 Thomas Meyer <thomas@familiemeyer.ch>
- * SPDX-License-Identifier: MIT
- */
+# Copyright (c) 2026 Thomas Meyer <thomas@familiemeyer.ch>
+# SPDX-License-Identifier: MIT
 CXX ?= g++
 CXXFLAGS ?= -std=c++17 -Wall -O2 -g
 
@@ -26,9 +24,6 @@ CXXFLAGS += -MMD -MP
 
 # Object files
 OBJS = vzev_http.o endpoint_config.o vzevdata_collection.o vzevdata.o virtual_meter.o file_util.o httplib.o
-CLI_OBJS = virtual_meter_cli.o endpoint_config.o vzevdata_collection.o vzevdata.o virtual_meter.o file_util.o
-HTTPLIB_SRCS = ../ctrl/httplib.cc
-HTTPLIB_OBJ = httplib.o
 
 # Default target
 all: vzev_http virtual_meter_cli leg_cli
@@ -44,7 +39,7 @@ vzev_http: $(OBJS)
 # vzev_http.o being rebuilt, vzev_http.o and virtual_meter.o disagree about the
 # class layout (ODR/ABI mismatch) and calculate() writes past the end of g_vcalc.
 vzev_http.o: vzev_http.cpp endpoint_config.h vzevdata_collection.h vzevdata.h virtual_meter.h file_util.h
-	$(CXX) $(CXXFLAGS) -I../ctrl -c -o $@ $<
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 endpoint_config.o: endpoint_config.cpp endpoint_config.h
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
@@ -56,12 +51,12 @@ vzevdata.o: vzevdata.cpp vzevdata.h
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 virtual_meter.o: virtual_meter.cpp virtual_meter.h vzevdata.h vzevdata_collection.h
-	$(CXX) $(CXXFLAGS) -I../ctrl -c -o $@ $<
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 file_util.o: file_util.cpp file_util.h
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
-httplib.o: $(HTTPLIB_SRCS)
+httplib.o: httplib.cc httplib.h
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 # CSV CLI binary
@@ -73,10 +68,10 @@ leg_cli: leg_cli.o endpoint_config.o vzevdata_collection.o vzevdata.o virtual_me
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ -lzstd
 
 leg_cli.o: leg_cli.cpp virtual_meter.h endpoint_config.h vzevdata_collection.h vzevdata.h
-	$(CXX) $(CXXFLAGS) -I../ctrl -c -o $@ $<
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 virtual_meter_cli.o: virtual_meter_cli.cpp virtual_meter.h endpoint_config.h vzevdata_collection.h vzevdata.h
-	$(CXX) $(CXXFLAGS) -I../ctrl -c -o $@ $<
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 # Test binary
 test/test_vzev: test/test_vzev.cpp endpoint_config.o vzevdata_collection.o vzevdata.o file_util.o
@@ -90,7 +85,7 @@ asan:
 
 .PHONY: clean
 clean:
-	rm -f test/test_vzev vzev_http virtual_meter_cli *.o *.d
+	rm -f test/test_vzev vzev_http virtual_meter_cli leg_cli *.o *.d
 
 # Generated header dependencies (from -MMD). Included last so `make` knows the
 # header graph before it decides what to rebuild.

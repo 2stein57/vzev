@@ -1,0 +1,23 @@
+# Build artifacts
+*.o
+*.d
+vzev_http
+virtual_meter_cli
+leg_cli
+top
+test/test_vzev
+
+# Generated test data
+data/*.xml
+data/*.zst
+data/*.zstd
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

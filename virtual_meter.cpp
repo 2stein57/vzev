@@ -1954,10 +1954,14 @@ std::string VirtualMeterCalculator::generate_swiss_qr_svg(const std::string& qr_
 
     // Error correction level M is mandatory for Swiss QR bills (IG 2.5).
     std::string cmd = "qrencode --type SVG --svg-path -l M -m 4 -o " + tmp_svg
-                    + " -r " + tmp_data + " 2>/dev/null";
+                    + " -r " + tmp_data + " 2>&1";
     int rc = system(cmd.c_str());
     std::remove(tmp_data.c_str());
-    if (rc != 0) return "";
+    if (rc != 0) {
+        fprintf(stderr, "[ERROR] qrencode failed (exit %d). Is qrencode installed? "
+                        "Install: sudo apt install qrencode\n", rc);
+        return "";
+    }
 
     std::ifstream sf(tmp_svg);
     if (!sf.is_open()) { std::remove(tmp_svg.c_str()); return ""; }

@@ -1,8 +1,6 @@
-/*
- * Copyright (c) 2026 Thomas Meyer <thomas@familiemeyer.ch>
- * SPDX-License-Identifier: MIT
- */
 #!/usr/bin/env python3
+# Copyright (c) 2026 Thomas Meyer <thomas@familiemeyer.ch>
+# SPDX-License-Identifier: MIT
 """
 Generate schema-valid E66 (ValidatedMeteredData_15) XML test files
 for the vzev billing tool. Includes a summed meter that is the aggregate
@@ -32,11 +30,11 @@ INDIVIDUAL_METERS = [m for m in METERS.keys() if m != SUMMED_METER_ID]
 
 # Base profiles: Hannibal, Face, B.A., Murdock have solar; Amy is consumer only
 METER_PROFILES = {
-    "CH11111111111111111111111111111111": {"prod_peak": 0.25, "cons_base": 0.10},  # Hannibal - leader, has solar
-    "CH22222222222222222222222222222222": {"prod_peak": 0.20, "cons_base": 0.12},  # Face - con man, has solar
-    "CH33333333333333333333333333333333": {"prod_peak": 0.30, "cons_base": 0.10},  # B.A. - strong, max solar
-    "CH44444444444444444444444444444444": {"prod_peak": 0.15, "cons_base": 0.15},  # Murdock - pilot, moderate
-    "CH55555555555555555555555555555555": {"prod_peak": 0.00, "cons_base": 0.18},  # Amy - reporter, no solar
+    "CH11111111111111111111111111111111": {"prod_peak": 0.25, "cons_base": 0.10},
+    "CH22222222222222222222222222222222": {"prod_peak": 0.20, "cons_base": 0.12},
+    "CH33333333333333333333333333333333": {"prod_peak": 0.30, "cons_base": 0.10},
+    "CH44444444444444444444444444444444": {"prod_peak": 0.15, "cons_base": 0.15},
+    "CH55555555555555555555555555555555": {"prod_peak": 0.00, "cons_base": 0.18},
 }
 
 def iso(dt: datetime) -> str:
@@ -66,12 +64,12 @@ def generate_observations(start_dt: datetime, num_slots: int, base_prod: float, 
             else:
                 cons_val = base_cons * random.uniform(0.8, 1.2)
 
-        obs.append(f"""    <rsm:Observation>
+        obs.append("""    <rsm:Observation>
       <rsm:Position>
         <rsm:Sequence>{seq}</rsm:Sequence>
       </rsm:Position>
-      <rsm:Volume>{prod_val:.3f}</rsm:Volume>
-    </rsm:Observation>""")
+      <rsm:Volume>{vol:.3f}</rsm:Volume>
+    </rsm:Observation>""".format(seq=seq, vol=prod_val))
     return "\n".join(obs)
 
 def generate_consumption_observations(start_dt: datetime, num_slots: int, base_cons: float, is_summed: bool = False) -> str:
@@ -90,12 +88,12 @@ def generate_consumption_observations(start_dt: datetime, num_slots: int, base_c
             else:
                 cons_val = base_cons * random.uniform(0.8, 1.2)
 
-        obs.append(f"""    <rsm:Observation>
+        obs.append("""    <rsm:Observation>
       <rsm:Position>
         <rsm:Sequence>{seq}</rsm:Sequence>
       </rsm:Position>
-      <rsm:Volume>{cons_val:.3f}</rsm:Volume>
-    </rsm:Observation>""")
+      <rsm:Volume>{vol:.3f}</rsm:Volume>
+    </rsm:Observation>""".format(seq=seq, vol=cons_val))
     return "\n".join(obs)
 
 def generate_file(start_dt: datetime, end_dt: datetime, output_path: str):
@@ -138,12 +136,7 @@ def generate_file(start_dt: datetime, end_dt: datetime, output_path: str):
         all_prod_data[meter_id] = prod_obs
         all_cons_data[meter_id] = cons_obs
 
-    # Summed meter = NET community values (not sum of all prod + sum of all cons)
-    # For each interval: if total_prod > total_cons -> net production (feed-in)
-    #                     else -> net consumption (grid draw).
-    # Sum the ALREADY-ROUNDED individual values so the milli-Wh conversion in
-    # the C++ parser (val * 1000, rounded) matches exactly: round(sum(x)) == sum(round(x))
-    # when every x already sits on a 3-decimal grid.
+    # Summed meter = NET community values
     total_prod_per_slot = [sum(all_prod_data[m][i] for m in INDIVIDUAL_METERS) for i in range(num_slots)]
     total_cons_per_slot = [sum(all_cons_data[m][i] for m in INDIVIDUAL_METERS) for i in range(num_slots)]
 
@@ -155,29 +148,29 @@ def generate_file(start_dt: datetime, end_dt: datetime, output_path: str):
     for meter_id in INDIVIDUAL_METERS:
         prod_obs = []
         for seq in range(1, num_slots + 1):
-            prod_obs.append(f"""    <rsm:Observation>
+            prod_obs.append("""    <rsm:Observation>
       <rsm:Position>
         <rsm:Sequence>{seq}</rsm:Sequence>
       </rsm:Position>
-      <rsm:Volume>{all_prod_data[meter_id][seq-1]:.3f}</rsm:Volume>
-    </rsm:Observation>""")
+      <rsm:Volume>{vol:.3f}</rsm:Volume>
+    </rsm:Observation>""".format(seq=seq, vol=all_prod_data[meter_id][seq-1]))
         prod_obs_text = "\n".join(prod_obs)
 
         cons_obs = []
         for seq in range(1, num_slots + 1):
-            cons_obs.append(f"""    <rsm:Observation>
+            cons_obs.append("""    <rsm:Observation>
       <rsm:Position>
         <rsm:Sequence>{seq}</rsm:Sequence>
       </rsm:Position>
-      <rsm:Volume>{all_cons_data[meter_id][seq-1]:.3f}</rsm:Volume>
-    </rsm:Observation>""")
+      <rsm:Volume>{vol:.3f}</rsm:Volume>
+    </rsm:Observation>""".format(seq=seq, vol=all_cons_data[meter_id][seq-1]))
         cons_obs_text = "\n".join(cons_obs)
 
-        metering_blocks.append(f"""  <rsm:MeteringData>
-    <rsm:DocumentID>{uuid.uuid4().hex}</rsm:DocumentID>
+        metering_blocks.append("""  <rsm:MeteringData>
+    <rsm:DocumentID>{doc_id}</rsm:DocumentID>
     <rsm:Interval>
-      <rsm:StartDateTime>{iso(start_dt)}</rsm:StartDateTime>
-      <rsm:EndDateTime>{iso(end_dt)}</rsm:EndDateTime>
+      <rsm:StartDateTime>{start}</rsm:StartDateTime>
+      <rsm:EndDateTime>{end}</rsm:EndDateTime>
     </rsm:Interval>
     <rsm:Resolution>
       <rsm:Resolution>15</rsm:Resolution>
@@ -187,17 +180,17 @@ def generate_file(start_dt: datetime, end_dt: datetime, output_path: str):
       <rsm:VSENationalID schemeID="VSE" schemeAgencyID="260">{meter_id}</rsm:VSENationalID>
     </rsm:ProductionMeteringPoint>
     <rsm:Product>
-      <rsm:ID schemeAgencyID="9">{PRODUCT_ID}</rsm:ID>
-      <rsm:MeasureUnit>{MEASURE_UNIT}</rsm:MeasureUnit>
+      <rsm:ID schemeAgencyID="9">{product_id}</rsm:ID>
+      <rsm:MeasureUnit>{unit}</rsm:MeasureUnit>
     </rsm:Product>
-{prod_obs_text}
-  </rsm:MeteringData>""")
+{prod_obs}
+  </rsm:MeteringData>""".format(doc_id=uuid.uuid4().hex, start=iso(start_dt), end=iso(end_dt), meter_id=meter_id, product_id=PRODUCT_ID, unit=MEASURE_UNIT, prod_obs=prod_obs_text))
 
-        metering_blocks.append(f"""  <rsm:MeteringData>
-    <rsm:DocumentID>{uuid.uuid4().hex}</rsm:DocumentID>
+        metering_blocks.append("""  <rsm:MeteringData>
+    <rsm:DocumentID>{doc_id}</rsm:DocumentID>
     <rsm:Interval>
-      <rsm:StartDateTime>{iso(start_dt)}</rsm:StartDateTime>
-      <rsm:EndDateTime>{iso(end_dt)}</rsm:EndDateTime>
+      <rsm:StartDateTime>{start}</rsm:StartDateTime>
+      <rsm:EndDateTime>{end}</rsm:EndDateTime>
     </rsm:Interval>
     <rsm:Resolution>
       <rsm:Resolution>15</rsm:Resolution>
@@ -207,85 +200,86 @@ def generate_file(start_dt: datetime, end_dt: datetime, output_path: str):
       <rsm:VSENationalID schemeID="VSE" schemeAgencyID="260">{meter_id}</rsm:VSENationalID>
     </rsm:ConsumptionMeteringPoint>
     <rsm:Product>
-      <rsm:ID schemeAgencyID="9">{PRODUCT_ID}</rsm:ID>
-      <rsm:MeasureUnit>{MEASURE_UNIT}</rsm:MeasureUnit>
+      <rsm:ID schemeAgencyID="9">{product_id}</rsm:ID>
+      <rsm:MeasureUnit>{unit}</rsm:MeasureUnit>
     </rsm:Product>
-{cons_obs_text}
-  </rsm:MeteringData>""")
+{cons_obs}
+  </rsm:MeteringData>""".format(doc_id=uuid.uuid4().hex, start=iso(start_dt), end=iso(end_dt), meter_id=meter_id, product_id=PRODUCT_ID, unit=MEASURE_UNIT, cons_obs=cons_obs_text))
 
     prod_obs = []
     for seq in range(1, num_slots + 1):
-        prod_obs.append(f"""    <rsm:Observation>
+        prod_obs.append("""    <rsm:Observation>
       <rsm:Position>
         <rsm:Sequence>{seq}</rsm:Sequence>
       </rsm:Position>
-      <rsm:Volume>{summed_prod[seq-1]:.3f}</rsm:Volume>
-    </rsm:Observation>""")
+      <rsm:Volume>{vol:.3f}</rsm:Volume>
+    </rsm:Observation>""".format(seq=seq, vol=summed_prod[seq-1]))
     prod_obs_text = "\n".join(prod_obs)
 
     cons_obs = []
     for seq in range(1, num_slots + 1):
-        cons_obs.append(f"""    <rsm:Observation>
+        cons_obs.append("""    <rsm:Observation>
       <rsm:Position>
         <rsm:Sequence>{seq}</rsm:Sequence>
       </rsm:Position>
-      <rsm:Volume>{summed_cons[seq-1]:.3f}</rsm:Volume>
-    </rsm:Observation>""")
+      <rsm:Volume>{vol:.3f}</rsm:Volume>
+    </rsm:Observation>""".format(seq=seq, vol=summed_cons[seq-1]))
     cons_obs_text = "\n".join(cons_obs)
 
-    metering_blocks.append(f"""  <rsm:MeteringData>
-    <rsm:DocumentID>{uuid.uuid4().hex}</rsm:DocumentID>
+    metering_blocks.append("""  <rsm:MeteringData>
+    <rsm:DocumentID>{doc_id}</rsm:DocumentID>
     <rsm:Interval>
-      <rsm:StartDateTime>{iso(start_dt)}</rsm:StartDateTime>
-      <rsm:EndDateTime>{iso(end_dt)}</rsm:EndDateTime>
+      <rsm:StartDateTime>{start}</rsm:StartDateTime>
+      <rsm:EndDateTime>{end}</rsm:EndDateTime>
     </rsm:Interval>
     <rsm:Resolution>
       <rsm:Resolution>15</rsm:Resolution>
       <rsm:Unit>MIN</rsm:Unit>
     </rsm:Resolution>
     <rsm:ProductionMeteringPoint>
-      <rsm:VSENationalID schemeID="VSE" schemeAgencyID="260">{SUMMED_METER_ID}</rsm:VSENationalID>
+      <rsm:VSENationalID schemeID="VSE" schemeAgencyID="260">{meter_id}</rsm:VSENationalID>
     </rsm:ProductionMeteringPoint>
     <rsm:Product>
-      <rsm:ID schemeAgencyID="9">{PRODUCT_ID}</rsm:ID>
-      <rsm:MeasureUnit>{MEASURE_UNIT}</rsm:MeasureUnit>
+      <rsm:ID schemeAgencyID="9">{product_id}</rsm:ID>
+      <rsm:MeasureUnit>{unit}</rsm:MeasureUnit>
     </rsm:Product>
-{prod_obs_text}
-  </rsm:MeteringData>""")
+{prod_obs}
+  </rsm:MeteringData>""".format(doc_id=uuid.uuid4().hex, start=iso(start_dt), end=iso(end_dt), meter_id=SUMMED_METER_ID, product_id=PRODUCT_ID, unit=MEASURE_UNIT, prod_obs=prod_obs_text))
 
-    metering_blocks.append(f"""  <rsm:MeteringData>
-    <rsm:DocumentID>{uuid.uuid4().hex}</rsm:DocumentID>
+    metering_blocks.append("""  <rsm:MeteringData>
+    <rsm:DocumentID>{doc_id}</rsm:DocumentID>
     <rsm:Interval>
-      <rsm:StartDateTime>{iso(start_dt)}</rsm:StartDateTime>
-      <rsm:EndDateTime>{iso(end_dt)}</rsm:EndDateTime>
+      <rsm:StartDateTime>{start}</rsm:StartDateTime>
+      <rsm:EndDateTime>{end}</rsm:EndDateTime>
     </rsm:Interval>
     <rsm:Resolution>
       <rsm:Resolution>15</rsm:Resolution>
       <rsm:Unit>MIN</rsm:Unit>
     </rsm:Resolution>
     <rsm:ConsumptionMeteringPoint>
-      <rsm:VSENationalID schemeID="VSE" schemeAgencyID="260">{SUMMED_METER_ID}</rsm:VSENationalID>
+      <rsm:VSENationalID schemeID="VSE" schemeAgencyID="260">{meter_id}</rsm:VSENationalID>
     </rsm:ConsumptionMeteringPoint>
     <rsm:Product>
-      <rsm:ID schemeAgencyID="9">{PRODUCT_ID}</rsm:ID>
-      <rsm:MeasureUnit>{MEASURE_UNIT}</rsm:MeasureUnit>
+      <rsm:ID schemeAgencyID="9">{product_id}</rsm:ID>
+      <rsm:MeasureUnit>{unit}</rsm:MeasureUnit>
     </rsm:Product>
-{cons_obs_text}
-  </rsm:MeteringData>""")
+{cons_obs}
+  </rsm:MeteringData>""".format(doc_id=uuid.uuid4().hex, start=iso(start_dt), end=iso(end_dt), meter_id=SUMMED_METER_ID, product_id=PRODUCT_ID, unit=MEASURE_UNIT, cons_obs=cons_obs_text))
 
-    xml = f"""<?xml version="1.0" encoding="utf-8"?>
+    # Build XML header
+    xml = """<?xml version="1.0" encoding="utf-8"?>
 <rsm:ValidatedMeteredData_15 xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.strom.ch" xsi:schemaLocation="http://www.strom.ch ValidatedMeteredData_1p5.xsd" xmlns:rsm="http://www.strom.ch">
   <rsm:ValidatedMeteredData_HeaderInformation>
     <rsm:HeaderVersion>1.0</rsm:HeaderVersion>
     <rsm:Sender>
       <rsm:ID>
-        <rsm:EICID schemeAgencyID="305">{EIC_ID}</rsm:EICID>
+        <rsm:EICID schemeAgencyID="305">{eic_id}</rsm:EICID>
       </rsm:ID>
       <rsm:Role>MDR</rsm:Role>
     </rsm:Sender>
     <rsm:Receiver>
       <rsm:ID>
-        <rsm:EICID schemeAgencyID="305">{EIC_ID}</rsm:EICID>
+        <rsm:EICID schemeAgencyID="305">{eic_id}</rsm:EICID>
       </rsm:ID>
       <rsm:Role>DEA</rsm:Role>
     </rsm:Receiver>
@@ -296,7 +290,7 @@ def generate_file(start_dt: datetime, end_dt: datetime, output_path: str):
       <rsm:DocumentType listAgencyID="260">
         <rsm:ebIXCode>E66</rsm:ebIXCode>
       </rsm:DocumentType>
-      <rsm:Creation>{iso(creation_dt)}</rsm:Creation>
+      <rsm:Creation>{creation}</rsm:Creation>
       <rsm:Status>9</rsm:Status>
     </rsm:InstanceDocument>
     <rsm:BusinessScopeProcess>
@@ -314,85 +308,28 @@ def generate_file(start_dt: datetime, end_dt: datetime, output_path: str):
       </rsm:BusinessService>
     </rsm:BusinessScopeProcess>
   </rsm:ValidatedMeteredData_HeaderInformation>
-{"\n".join(metering_blocks)}
+{metering_blocks}
 </rsm:ValidatedMeteredData_15>
-"""
+""".format(eic_id=EIC_ID, doc_id=doc_id, creation=iso(creation_dt), report_start=report_start, report_end=report_end, metering_blocks="\n".join(metering_blocks))
+
     with open(output_path, "w") as f:
         f.write(xml)
-    print(f"Generated {output_path}")
-
-def generate_test_config():
-    import json
-    import os
-    config = {
-        "summed_meter_id": SUMMED_METER_ID,
-        "grid_consumption_rate": 0.3223,
-        "internal_rate": 0.201,
-        "grid_feedin_rate": 0.082,
-        "monthly_fee": 6.0,
-        "vzev_share_fee": 3.1,
-        "billing_cost": 3.0,
-        "creditor_name": "Hannibal Smith",
-        "creditor_street": "Van Buren Street",
-        "creditor_house": "5",
-        "creditor_postcode": "90210",
-        "creditor_city": "Los Angeles",
-        "creditor_country": "US",
-        "creditor_iban": "CH00 0000 0000 0000 0000 0",
-        "meters": [
-            {"id": "CH11111111111111111111111111111111", "name": "John Hannibal Smith", "address": "Van Buren Street 5", "address_line2": "90210 Los Angeles"},
-            {"id": "CH22222222222222222222222222222222", "name": "Templeton Faceman Peck", "address": "Sunset Boulevard 123", "address_line2": "90210 Los Angeles"},
-            {"id": "CH33333333333333333333333333333333", "name": "B.A. Baracus", "address": "Tough Guy Lane 7", "address_line2": "90210 Los Angeles"},
-            {"id": "CH44444444444444444444444444444444", "name": "H.M. Howling Mad Murdock", "address": "VA Hospital Way 1", "address_line2": "90210 Los Angeles"},
-            {"id": "CH55555555555555555555555555555555", "name": "Amy Allen", "address": "Reporter Row 42", "address_line2": "90210 Los Angeles"}
-        ]
-    }
-    test_dir = os.path.join(os.path.dirname(__file__), "test", "data")
-    os.makedirs(test_dir, exist_ok=True)
-    with open(os.path.join(test_dir, "test_billing.json"), "w") as f:
-        json.dump(config, f, indent=2)
-    print("Generated test/data/test_billing.json")
-
-    leg_config = {
-        "billing_model": "leg",
-        "grid_consumption_rate": 0.3203,
-        "grid_feedin_rate": 0.06,
-        "leg_draw_rate": 0.3203,
-        "leg_feedin_rate": 0.30,
-        "monthly_fee": 6.0,
-        "vzev_share_fee": 2.0,
-        "billing_cost": 3.0,
-        "creditor_name": "Hannibal Smith",
-        "creditor_street": "Van Buren Street",
-        "creditor_house": "5",
-        "creditor_postcode": "90210",
-        "creditor_city": "Los Angeles",
-        "creditor_country": "US",
-        "creditor_iban": "CH00 0000 0000 0000 0000 0",
-        "meters": [
-            {"id": "CH11111111111111111111111111111111", "name": "John Hannibal Smith", "address": "Van Buren Street 5", "address_line2": "90210 Los Angeles"},
-            {"id": "CH22222222222222222222222222222222", "name": "Templeton Faceman Peck", "address": "Sunset Boulevard 123", "address_line2": "90210 Los Angeles"},
-            {"id": "CH33333333333333333333333333333333", "name": "B.A. Baracus", "address": "Tough Guy Lane 7", "address_line2": "90210 Los Angeles"},
-            {"id": "CH44444444444444444444444444444444", "name": "H.M. Howling Mad Murdock", "address": "VA Hospital Way 1", "address_line2": "90210 Los Angeles"},
-            {"id": "CH55555555555555555555555555555555", "name": "Amy Allen", "address": "Reporter Row 42", "address_line2": "90210 Los Angeles"}
-        ]
-    }
-    with open(os.path.join(test_dir, "test_leg_config.json"), "w") as f:
-        json.dump(leg_config, f, indent=2)
-    print("Generated test/data/test_leg_config.json")
+    print("Generated {}".format(output_path))
 
 if __name__ == "__main__":
     import os
-    test_dir = os.path.join(os.path.dirname(__file__), "test", "data")
-    os.makedirs(test_dir, exist_ok=True)
+    data_dir = os.path.join(os.path.dirname(__file__), "data")
+    os.makedirs(data_dir, exist_ok=True)
 
     base = datetime(2026, 7, 1, 22, 0, 0)
 
     for i in range(3):
         start = base + timedelta(days=i*5)
         end = start + timedelta(days=5)
-        fname = f"{start.strftime('%Y%m%d')}_{start.strftime('%H%M%S')}_{EIC_ID}_E66_{EIC_ID}_{random.randint(100000000, 999999999)}.xml"
-        generate_file(start, end, os.path.join(test_dir, fname))
+        fname = "{}_{}_{}_E66_{}_{}.xml".format(
+            start.strftime("%Y%m%d"), start.strftime("%H%M%S"), EIC_ID, EIC_ID, random.randint(100000000, 999999999)
+        )
+        generate_file(start, end, os.path.join(data_dir, fname))
 
-    generate_test_config()
-    print(f"\nGenerated 3 test files + configs in {test_dir}/")
+    print("\nGenerated 3 XML files in {}/".format(data_dir))
+    print("Use billing.json and leg_config.json from repo root for configuration.")

@@ -1,23 +1,48 @@
 {
-    "summed_meter_id": "CH99999999999999999999999999999999",
-    "grid_consumption_rate": 0.3223,
-    "internal_rate": 0.201,
-    "grid_feedin_rate": 0.082,
-    "monthly_fee": 6.0,
-    "vzev_share_fee": 3.1,
-    "billing_cost": 3.0,
-    "creditor_name": "Example Energy Cooperative",
-    "creditor_street": "Main Street",
-    "creditor_house": "1",
-    "creditor_postcode": "8000",
-    "creditor_city": "Zurich",
-    "creditor_country": "CH",
-    "creditor_iban": "CH00 0000 0000 0000 0000 0",
-    "meters": [
-        {"id": "CH11111111111111111111111111111111", "name": "John Doe", "address": "Solar Lane 1", "address_line2": "8000 Zurich"},
-        {"id": "CH22222222222222222222222222222222", "name": "Jane Smith", "address": "Solar Lane 2", "address_line2": "8000 Zurich"},
-        {"id": "CH33333333333333333333333333333333", "name": "Bob Wilson", "address": "Solar Lane 3", "address_line2": "8000 Zurich"},
-        {"id": "CH44444444444444444444444444444444", "name": "Alice Brown", "address": "Solar Lane 4", "address_line2": "8000 Zurich"},
-        {"id": "CH55555555555555555555555555555555", "name": "Charlie Green", "address": "Solar Lane 5", "address_line2": "8000 Zurich"}
-    ]
+  "summed_meter_id": "CH99999999999999999999999999999999",
+  "grid_consumption_rate": 0.301,
+  "internal_rate": 0.215,
+  "grid_feedin_rate": 0.062,
+  "monthly_fee": 5.0,
+  "vzev_share_fee": 4.5,
+  "billing_cost": 3.0,
+  "creditor_name": "Hannibal Smith",
+  "creditor_street": "Van Buren Street",
+  "creditor_house": "5",
+  "creditor_postcode": "8000",
+  "creditor_city": "Zurich",
+  "creditor_country": "CH",
+  "creditor_iban": "CH83 00761 0000 0000 0001",
+  "meters": [
+    {
+      "id": "CH11111111111111111111111111111111",
+      "name": "John Hannibal Smith",
+      "address": "Van Buren Street 5",
+      "address_line2": "8000 Zurich"
+    },
+    {
+      "id": "CH22222222222222222222222222222222",
+      "name": "Templeton Faceman Peck",
+      "address": "Sunset Boulevard 123",
+      "address_line2": "8000 Zurich"
+    },
+    {
+      "id": "CH33333333333333333333333333333333",
+      "name": "B.A. Baracus",
+      "address": "Tough Guy Lane 7",
+      "address_line2": "8000 Zurich"
+    },
+    {
+      "id": "CH44444444444444444444444444444444",
+      "name": "H.M. Howling Mad Murdock",
+      "address": "VA Hospital Way 1",
+      "address_line2": "8000 Zurich"
+    },
+    {
+      "id": "CH55555555555555555555555555555555",
+      "name": "Amy Allen",
+      "address": "Reporter Row 42",
+      "address_line2": "8000 Zurich"
+    }
+  ]
 }
