@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VZEV Energie Messgerät</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ib3JhbmdlIj4KICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI1Ii8+CiAgPGcgc3Ryb2tlPSJvcmFuZ2UiIHN0cm9rZS13aWR0aD0iMiI+CiAgICA8bGluZSB4MT0iMTIiIHkxPSIxIiB4Mj0iMTIiIHkyPSI0Ii8+CiAgICA8bGluZSB4MT0iMTIiIHkxPSIyMCIgeDI9IjEyIiB5Mj0iMjMiLz4KICAgIDxsaW5lIHgxPSIxIiB5MT0iMTIiIHgyPSI0IiB5Mj0iMTIiLz4KICAgIDxsaW5lIHgxPSIyMCIgeTE9IjEyIiB4Mj0iMjMiIHkyPSIxMiIvPgogICAgPGxpbmUgeDE9IjQuMiIgeTE9IjQuMiIgeDI9IjYuNSIgeTI9IjYuNSIvPgogICAgPGxpbmUgeDE9IjE3LjUiIHkxPSIxNy41IiB4Mj0iMTkuOCIgeTI9IjE5LjgiLz4KICAgIDxsaW5lIHgxPSI0LjIiIHkxPSIxOS44IiB4Mj0iNi41IiB5Mj0iMTcuNSIvPgogICAgPGxpbmUgeDE9IjE3LjUiIHkxPSI2LjUiIHgyPSIxOS44IiB5Mj0iNC4yIi8+CiAgPC9nPgo8L3N2Zz4=">
+    <script src="./static/plotly-2.0.0.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        #loading { text-align: center; padding: 20px; font-size: 150%; color: #666; }
+        input[type="date"] { padding: 8px; margin: 5px; }
+        button { padding: 10px 20px; margin: 5px; cursor: pointer; }
+        #error { color: red; padding: 10px; display: none; }
+        #totals { margin-top: 15px; padding: 15px; background: #f9f9f9; border-radius: 8px; font-size: 14px; color: #333; }
+        #totals span { font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <h1>Energiedaten</h1>
+            <div id="meter-info" style="margin-bottom: 15px; padding: 15px; background: #e6fffa; border-radius: 8px; border-left: 4px solid #2c7a7e; display: none;">
+                <div style="font-weight: bold; font-size: 16px; color: #2c7a7e;" id="meter-name"></div>
+                <div style="font-size: 14px; color: #4a5568;" id="meter-address"></div>
+                <div style="font-size: 12px; color: #718096; margin-top: 5px;" id="meter-id"></div>
+            </div>
+            <div id="error"></div>
+            <div>
+                Von: <input type="date" id="dayselect">
+                Bis: <input type="date" id="todayselect">
+                <button id="Load">Laden</button>
+            </div>
+            <div style="margin-top: 10px;">
+                <button id="InvoicePdf" style="background: #38a169; color: white;">Rechnung (PDF)</button>
+                <button id="LogoutBtn" style="background: #e53e3e; color: white; margin-left: 10px;">Abmelden</button>
+            </div>
+            <div id="loading" style="display: none;">Lädt...</div>
+            <div id="myDiv"></div>
+            <div id="totals" style="display: none;"></div>
+        </div>
+    </div>
+
+    <script>
+        var plotData = [
+            { x: [], y: [], type: 'bar', name: 'Produktion (kWh/15min)', marker: { color: '#f5b041' } },
+            { x: [], y: [], type: 'bar', name: 'Verbrauch (kWh/15min)', marker: { color: '#1f77b4' } }
+        ];
+
+        var layout = {
+            title: 'Energiedaten (pro 15 Minuten)',
+            barmode: 'group',
+            autosize: true,
+            height: 600,
+            yaxis: { title: 'kWh pro 15 Minuten' },
+            xaxis: {
+                autorange: true,
+                title: 'Datum/Zeit',
+                type: 'date'
+            },
+            font: { size: 12 }
+        };
+
+        // Store chart data for totals calculation
+        var chartData = null;
+        var meterDataRange = null;
+
+        // Parse Plotly date strings (formats: "YYYY-MM-DD HH:MM:SS" or milliseconds)
+        function parseDateToMs(dateStr) {
+            if (typeof dateStr === 'number') return dateStr;
+            // Try parsing ISO format first
+            var d = new Date(dateStr);
+            if (!isNaN(d.getTime())) return d.getTime();
+            // Try parsing Plotly format "YYYY-MM-DD HH:MM:SS"
+            var match = dateStr.match(/(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})/);
+            if (match) {
+                return Date.UTC(match[1], match[2]-1, match[3], match[4], match[5], match[6]);
+            }
+            return 0;
+        }
+
+        // Calculate totals based on current Plotly view (x-axis range)
+        function updateTotals() {
+            if (!chartData || !chartData.prod || !chartData.use) return;
+
+            var prodTotal = 0, useTotal = 0;
+            var xrange = null;
+
+            // Get current x-axis range from Plotly after zoom
+            var gd = document.getElementById('myDiv');
+            if (gd && gd.layout && gd.layout.xaxis && gd.layout.xaxis.range) {
+                xrange = gd.layout.xaxis.range;
+            }
+
+            if (!xrange || !xrange[0] || !xrange[1]) {
+                // No range (initial load or reset) - sum all data
+                chartData.prod.y.forEach(v => { if (v !== null && v !== undefined) prodTotal += parseFloat(v) || 0; });
+                chartData.use.y.forEach(v => { if (v !== null && v !== undefined) useTotal += parseFloat(v) || 0; });
+            } else {
+                // Convert date strings to milliseconds for comparison with x values
+                var xMin = parseDateToMs(xrange[0]);
+                var xMax = parseDateToMs(xrange[1]);
+
+                chartData.prod.x.forEach((x, i) => {
+                    if (x >= xMin && x <= xMax && chartData.prod.y[i] !== null && chartData.prod.y[i] !== undefined) {
+                        prodTotal += parseFloat(chartData.prod.y[i]) || 0;
+                    }
+                });
+                chartData.use.x.forEach((x, i) => {
+                    if (x >= xMin && x <= xMax && chartData.use.y[i] !== null && chartData.use.y[i] !== undefined) {
+                        useTotal += parseFloat(chartData.use.y[i]) || 0;
+                    }
+                });
+            }
+
+            var totalsEl = document.getElementById('totals');
+            totalsEl.innerHTML =
+                '<span>Produktion:</span> ' + prodTotal.toFixed(2) + ' kWh &nbsp;|&nbsp; ' +
+                '<span>Verbrauch:</span> ' + useTotal.toFixed(2) + ' kWh';
+            totalsEl.style.display = 'block';
+        }
+
+        // Download invoice as PDF
+        async function downloadInvoicePdf() {
+            document.getElementById('loading').style.display = 'block';
+            var start = document.getElementById('dayselect').value;
+            var end = document.getElementById('todayselect').value;
+            var params = new URLSearchParams();
+
+            if (start) {
+                // Use LOCAL time: date picker gives "YYYY-MM-DD" in local time.
+                // new Date("YYYY-MM-DD") parses as local midnight, so the epoch
+                // covers the full local day. (UTC midnight would shift the range
+                // by the local UTC offset, dropping the last hours of the day.)
+                var d = new Date(start);
+                params.append('epoch', Math.floor(d.getTime() / 1000));
+            }
+            if (end) {
+                // End of LOCAL day
+                var d2 = new Date(end);
+                d2.setHours(23, 59, 59, 999);
+                params.append('to', Math.floor(d2.getTime() / 1000));
+            }
+            params.append('format', 'pdf');
+
+            try {
+                const response = await fetch('./api/invoice?' + params.toString());
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                const blob = await response.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'rechnung.pdf';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            } catch (e) {
+                console.error('Invoice PDF download failed:', e);
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error').textContent = 'PDF Rechnung konnte nicht erstellt werden: ' + e.message;
+            }
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        // Logout function
+        async function logout() {
+            document.getElementById('loading').style.display = 'block';
+            try {
+                // Call logout endpoint (proxied via nginx /login/logout)
+                const response = await fetch('../login/logout', {
+                    method: 'POST',
+                    credentials: 'include'  // Include cookies
+                });
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                // Reload page to clear session and redirect to login
+                window.location.href = '/';
+            } catch (e) {
+                console.error('Logout failed:', e);
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error').textContent = 'Abmeldung fehlgeschlagen: ' + e.message;
+                document.getElementById('loading').style.display = 'none';
+            }
+        }
+
+        async function fetch_data() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('error').style.display = 'none';
+            document.getElementById('totals').style.display = 'none';
+
+            var start = document.getElementById('dayselect').value;
+            var end = document.getElementById('todayselect').value;
+            var params = new URLSearchParams();
+
+            if (start) {
+                // Use LOCAL time: date picker gives "YYYY-MM-DD" in local time.
+                // new Date("YYYY-MM-DD") parses as local midnight, so the epoch
+                // covers the full local day. (UTC midnight would shift the range
+                // by the local UTC offset, dropping the last hours of the day.)
+                var d = new Date(start);
+                params.append('epoch', Math.floor(d.getTime() / 1000));
+            }
+            if (end) {
+                // End of LOCAL day
+                var d2 = new Date(end);
+                d2.setHours(23, 59, 59, 999);
+                params.append('to', Math.floor(d2.getTime() / 1000));
+            }
+
+            try {
+                const response = await fetch('./api/data?' + params.toString());
+                if (response.redirected) {
+                    // Auth redirect - let it go through (page_url cookie will handle return URL)
+                    window.location.href = response.url;
+                    return;
+                }
+                if (!response.ok) {
+                    document.getElementById('loading').style.display = 'none';
+                    const errorDiv = document.getElementById('error');
+                    errorDiv.style.display = 'block';
+                    if (response.status === 401) {
+                        errorDiv.textContent = 'Nicht autorisiert - kein gültiger X-User-Email Header';
+                    } else if (response.status === 403) {
+                        errorDiv.textContent = 'Zugriff verweigert - kein Endpunkt für diese E-Mail konfiguriert';
+                    } else {
+                        errorDiv.textContent = 'Fehler beim Laden der Daten: ' + response.status;
+                    }
+                    document.getElementById('totals').style.display = 'none';
+                    return;
+                }
+                const json = await response.json();
+
+                plotData[0].x = json.prod.x;
+                plotData[0].y = json.prod.y;
+                plotData[1].x = json.use.x;
+                plotData[1].y = json.use.y;
+
+                // Store for later range-based calculations
+                chartData = json;
+
+                Plotly.newPlot('myDiv', plotData, layout, { displaylogo: false });
+                updateTotals();
+
+                // Listen for zoom events to update totals
+                document.getElementById('myDiv').on('plotly_relayout', function(eventdata) {
+                    // Update totals on any relayout (zoom, pan, or reset)
+                    updateTotals();
+                });
+            } catch (e) {
+                console.error('Datenabruf fehlgeschlagen:', e);
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error').textContent = 'Fehler beim Laden: ' + e.message;
+            }
+
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        // Fetch and display meter information
+        async function fetch_meter_info() {
+            try {
+                const response = await fetch('./api/meters');
+                if (response.ok) {
+                    const meter = await response.json();
+                    document.getElementById('meter-name').textContent = meter.name || '';
+                    var addr = meter.address;
+                    if (meter.address_line2) addr += ', ' + meter.address_line2;
+                    if (meter.address_line3) addr += ', ' + meter.address_line3;
+                    document.getElementById('meter-address').textContent = addr;
+                    document.getElementById('meter-id').textContent = 'Zähler-ID: ' + meter.id;
+                    document.getElementById('meter-info').style.display = 'block';
+
+                    // Use data_range to constrain date pickers and set defaults
+                    if (meter.data_range) {
+                        meterDataRange = meter.data_range;
+                        setDefaultDateRange();
+                    }
+                }
+            } catch (e) {
+                // Meter info is optional - silently fail if unavailable
+                console.log('Meter info not available:', e);
+            }
+        }
+
+        function setDefaultDateRange() {
+            if (!meterDataRange) return;
+            var lastDate = new Date(meterDataRange.last_epoch * 1000);
+            var firstDate = new Date(meterDataRange.first_epoch * 1000);
+            var defaultFrom = new Date(lastDate.getTime() - 7 * 86400 * 1000);
+            if (defaultFrom < firstDate) defaultFrom = firstDate;
+
+            var fmt = d => {
+                var dd = String(d.getDate()).padStart(2, '0');
+                var mm = String(d.getMonth() + 1).padStart(2, '0');
+                return d.getFullYear() + '-' + mm + '-' + dd;
+            };
+
+            var daySelect = document.getElementById('dayselect');
+            var todaySelect = document.getElementById('todayselect');
+            daySelect.min = fmt(firstDate);
+            daySelect.max = fmt(lastDate);
+            todaySelect.min = fmt(firstDate);
+            todaySelect.max = fmt(lastDate);
+            daySelect.value = fmt(defaultFrom);
+            todaySelect.value = fmt(lastDate);
+        }
+
+        window.onload = function() {
+            // Set page_url cookie for auth redirect handling
+            // This ensures after login redirect we go back to the page, not API endpoints
+            document.cookie = 'page_url=' + window.location.pathname + '; Path=/; SameSite=Lax';
+
+            // Fallback defaults (today) before meter info arrives with real range
+            var now = new Date();
+            var fmt = d => {
+                var dd = String(d.getDate()).padStart(2, '0');
+                var mm = String(d.getMonth() + 1).padStart(2, '0');
+                return d.getFullYear() + '-' + mm + '-' + dd;
+            };
+            document.getElementById('dayselect').value = fmt(now);
+            document.getElementById('todayselect').value = fmt(now);
+
+            document.getElementById('Load').onclick = fetch_data;
+            document.getElementById('InvoicePdf').onclick = downloadInvoicePdf;
+            document.getElementById('LogoutBtn').onclick = logout;
+
+            // Fetch meter info (which also loads data_range and overrides date defaults)
+            fetch_meter_info();
+        };
+    </script>
+</body>
+</html>

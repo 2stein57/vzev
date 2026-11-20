@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VZEV Energie Statistiken</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ib3JhbmdlIj4KICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI1Ii8+CiAgPGcgc3Ryb2tlPSJvcmFuZ2UiIHN0cm9rZS13aWR0aD0iMiI+CiAgICA8bGluZSB4MT0iMTIiIHkxPSIxIiB4Mj0iMTIiIHkyPSI0Ii8+CiAgICA8bGluZSB4MT0iMTIiIHkxPSIyMCIgeDI9IjEyIiB5Mj0iMjMiLz4KICAgIDxsaW5lIHgxPSIxIiB5MT0iMTIiIHgyPSI0IiB5Mj0iMTIiLz4KICAgIDxsaW5lIHgxPSIyMCIgeTE9IjEyIiB4Mj0iMjMiIHkyPSIxMiIvPgogICAgPGxpbmUgeDE9IjQuMiIgeTE9IjQuMiIgeDI9IjYuNSIgeTI9IjYuNSIvPgogICAgPGxpbmUgeDE9IjE3LjUiIHkxPSIxNy41IiB4Mj0iMTkuOCIgeTI9IjE5LjgiLz4KICAgIDxsaW5lIHgxPSI0LjIiIHkxPSIxOS44IiB4Mj0iNi41IiB5Mj0iMTcuNSIvPgogICAgPGxpbmUgeDE9IjE3LjUiIHkxPSI2LjUiIHgyPSIxOS44IiB5Mj0iNC4yIi8+CjwvZz4KPC9zdmc+">
+    <script src="./plotly-2.0.0.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        input[type="date"] { padding: 8px; margin: 5px; }
+        button { padding: 10px 20px; margin: 5px; cursor: pointer; background: #2c7a7e; color: white; border: none; border-radius: 4px; }
+        #error { color: red; padding: 10px; display: none; }
+        #loading { text-align: center; padding: 20px; font-size: 150%; color: #666; }
+        h2 { color: #2c7a7e; margin-top: 0; }
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .stats-section { background: #f9f9f9; padding: 15px; border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+        th { background: #f0f7f8; font-weight: 600; }
+        td.numeric { text-align: left; font-family: monospace; }
+        .producer { color: #38a169; }
+        .consumer { color: #e53e3e; }
+        .rank-badge { background: #2c7a7e; color: white; padding: 2px 8px; border-radius: 12px; font-size: 12px; }
+        .back-link { margin-bottom: 20px; }
+        .back-link a { color: #2c7a7e; text-decoration: none; }
+        .chart-container { margin-top: 20px; }
+        @media (max-width: 800px) {
+            .stats-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="back-link">
+            <a href="../">&larr; Zurück zur Hauptansicht</a>
+        </div>
+        <div class="card">
+            <h1>⚡ Energie Statistiken</h1>
+            <div id="error"></div>
+            <div>
+                Von: <input type="date" id="dayselect">
+                Bis: <input type="date" id="todayselect">
+                <button id="Load">Laden</button>
+            </div>
+            <div id="loading">Lädt...</div>
+            <div id="stats-container"></div>
+        </div>
+    </div>
+
+    <script>
+        let statsData = null;
+        let meterDataRange = null;
+
+        function format_kwh(val) {
+            return val.toFixed(2) + ' kWh';
+        }
+
+        function format_ratio(val) {
+            return (val * 100).toFixed(1) + '%';
+        }
+
+        function createMeterRow(m, idx) {
+            const netClass = m.net_kwh >= 0 ? 'producer' : 'consumer';
+            const netDisplay = m.net_kwh >= 0 ? '+' + m.net_kwh.toFixed(2) : m.net_kwh.toFixed(2);
+            return '<tr>' +
+                '<td><span class="rank-badge">' + (idx + 1) + '</span> ' + m.name + '</td>' +
+                '<td class="numeric">' + format_kwh(m.total_prod_kwh) + '</td>' +
+                '<td class="numeric">' + format_kwh(m.total_cons_kwh) + '</td>' +
+                '<td class="numeric ' + netClass + '">' + netDisplay + '</td>' +
+                '<td class="numeric">' + format_ratio(m.energy_independence_ratio) + '</td>' +
+                '</tr>';
+        }
+
+        function renderStats(data) {
+            const container = document.getElementById('stats-container');
+            const meters = data.meter_stats;
+            const community = data.community;
+
+            let html = `
+            <div class="stats-grid">
+                <!-- Community Overview -->
+                <div class="stats-section">
+                    <h2>vZEV Überblick</h2>
+                    <table>
+                        <tr><th>Metrik</th><th>Wert</th></tr>
+                        <tr><td>Lokale Energie</td><td class="numeric">${format_kwh(community.total_internal_energy)}</td></tr>
+                        <tr><td>Netzbezug</td><td class="numeric">${format_kwh(community.total_grid_consumption)}</td></tr>
+                        <tr><td>Netzeinspeisung</td><td class="numeric">${format_kwh(community.total_grid_feedin)}</td></tr>
+                        <tr><td>Eigenständigkeit</td><td class="numeric">${format_ratio(community.self_sufficiency_ratio)}</td></tr>
+                    </table>
+                </div>
+
+                <!-- Rankings -->
+                <div class="stats-section">
+                    <h2>Top-Energieproduzenten</h2>
+                    <table>
+                        <tr><th>Platz & Name</th><th>Produktion</th><th>Verbrauch</th><th>Netto</th><th>Eigenständigkeit</th></tr>
+            `;
+
+            // Sort by net production (descending)
+            const sortedByNet = [...meters].sort((a, b) => (b.total_prod_kwh - b.total_cons_kwh) - (a.total_prod_kwh - a.total_cons_kwh));
+            sortedByNet.forEach((m, idx) => {
+                html += createMeterRow(m, idx);
+            });
+
+            html += '</table></div></div>';  // close rankings and grid
+
+            // Energy Flow Matrix -->
+            html += `
+            <div style="margin-top: 30px;">
+                <h2>Energieflüsse (Wer hat Energie von wem bekommen)</h2>
+                <div style="overflow-x: auto;">
+                <table style="font-size: 12px;">
+                    <tr><th style="min-width: 120px;">Von ↓ / Nach →</th>`;
+
+            // Add consumer column headers
+            meters.forEach(m => {
+                html += '<th class="numeric" style="min-width: 100px;">' + m.name + '</th>';
+            });
+            html += '</tr>';
+
+            // Add flow matrix rows
+            data.flow_matrix.forEach((row, producerIdx) => {
+                html += '<tr><td style="min-width: 120px;"><strong>' + meters[producerIdx].name + '</strong></td>';
+                row.forEach(flow => {
+                    const val = flow > 0 ? flow.toFixed(2) : '';
+                    html += '<td class="numeric">' + val + '</td>';
+                });
+                html += '</tr>';
+            });
+
+            html += '</table></div></div>';
+
+            // Hourly Pattern Charts -->
+            html += `
+            <div style="margin-top: 30px;">
+                <h2>Stundenschwerpunkt (Durchschnitt pro Stunde)</h2>
+                <div id="hourly-chart" style="height: 400px;"></div>
+            </div>
+
+            <!-- Energy Independence Chart -->
+            <div style="margin-top: 30px;">
+                <h2>Energieeigenständigkeit pro Zähler</h2>
+                <div id="independence-chart" style="height: 350px;"></div>
+            </div>
+            `;
+
+            container.innerHTML = html;
+
+            // Render hourly pattern chart
+            renderHourlyChart(data.hourly_patterns, meters);
+
+            // Render energy independence chart
+            renderIndependenceChart(meters);
+        }
+
+        function renderHourlyChart(hourly, meters) {
+            const prodTraces = [];
+            const consTraces = [];
+
+            meters.forEach((m, idx) => {
+                const prod = [];
+                const cons = [];
+                const hours = [];
+                for (let h = 0; h < 24; h++) {
+                    hours.push(h + ':00');
+                    // Access by string key since JSON uses "0", "1", etc.
+                    const hourData = hourly[h.toString()];
+                    prod.push(hourData?.prod[idx] || 0);
+                    cons.push(hourData?.cons[idx] || 0);
+                }
+                prodTraces.push({
+                    x: hours,
+                    y: prod,
+                    name: m.name + ' (Prod)',
+                    type: 'bar',
+                    marker: { color: '#f5b041' }
+                });
+                consTraces.push({
+                    x: hours,
+                    y: cons,
+                    name: m.name + ' (Verbr)',
+                    type: 'bar',
+                    marker: { color: '#1f77b4' }
+                });
+            });
+
+            const layout = {
+                barmode: 'group',
+                xaxis: { title: 'Stunde' },
+                yaxis: { title: 'kWh (Σ)' },
+                font: { size: 10 },
+                height: 400
+            };
+
+            Plotly.newPlot('hourly-chart', prodTraces.concat(consTraces), layout, { displaylogo: false });
+        }
+
+        function renderIndependenceChart(meters) {
+            const names = meters.map(m => m.name);
+            const ratios = meters.map(m => m.energy_independence_ratio * 100);
+
+            const trace = {
+                x: names,
+                y: ratios,
+                type: 'bar',
+                marker: {
+                    color: ratios.map(r => r > 50 ? '#38a169' : r > 25 ? '#2c7a7e' : '#e53e3e')
+                }
+            };
+
+            const layout = {
+                yaxis: { title: 'Energieeigenständigkeit (%)', range: [0, 100] },
+                font: { size: 12 },
+                height: 350
+            };
+
+            Plotly.newPlot('independence-chart', [trace], layout, { displaylogo: false });
+        }
+
+        async function fetchStats() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('error').style.display = 'none';
+            document.getElementById('stats-container').innerHTML = '';
+
+            const start = document.getElementById('dayselect').value;
+            const end = document.getElementById('todayselect').value;
+            const params = new URLSearchParams();
+
+            if (start) {
+                const d = new Date(start);
+                // Use local time: date picker gives "YYYY-MM-DD" in local time.
+                // new Date("YYYY-MM-DD") parses as local midnight, so the epoch
+                // covers the full local day. (UTC midnight would shift the range
+                // by the local UTC offset, dropping the last hours of the day.)
+                params.append('epoch', Math.floor(d.getTime() / 1000));
+            }
+            if (end) {
+                const d2 = new Date(end);
+                d2.setHours(23, 59, 59, 999);
+                params.append('to', Math.floor(d2.getTime() / 1000));
+            }
+
+            try {
+                const response = await fetch('../api/stats?' + params.toString());
+                if (!response.ok) {
+                    throw new Error('HTTP ' + response.status);
+                }
+                const json = await response.json();
+                statsData = json;
+                renderStats(json);
+            } catch (e) {
+                console.error('Statistics fetch failed:', e);
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error').textContent = 'Fehler beim Laden der Statistiken: ' + e.message;
+            }
+
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        async function fetchMeterRange() {
+            try {
+                const response = await fetch('../api/meters');
+                if (response.ok) {
+                    const meter = await response.json();
+                    if (meter.data_range) {
+                        meterDataRange = meter.data_range;
+                        setDefaultDateRange();
+                    }
+                }
+            } catch (e) {
+                console.log('Meter range not available:', e);
+            }
+        }
+
+        function setDefaultDateRange() {
+            if (!meterDataRange) return;
+            var lastDate = new Date(meterDataRange.last_epoch * 1000);
+            var firstDate = new Date(meterDataRange.first_epoch * 1000);
+            var defaultFrom = new Date(lastDate.getTime() - 7 * 86400 * 1000);
+            if (defaultFrom < firstDate) defaultFrom = firstDate;
+
+            var fmt = d => {
+                var dd = String(d.getDate()).padStart(2, '0');
+                var mm = String(d.getMonth() + 1).padStart(2, '0');
+                return d.getFullYear() + '-' + mm + '-' + dd;
+            };
+
+            var daySelect = document.getElementById('dayselect');
+            var todaySelect = document.getElementById('todayselect');
+            daySelect.min = fmt(firstDate);
+            daySelect.max = fmt(lastDate);
+            todaySelect.min = fmt(firstDate);
+            todaySelect.max = fmt(lastDate);
+            daySelect.value = fmt(defaultFrom);
+            todaySelect.value = fmt(lastDate);
+        }
+
+        window.onload = function() {
+            const now = new Date();
+            const fmt = d => {
+                const dd = String(d.getDate()).padStart(2, '0');
+                const mm = String(d.getMonth() + 1).padStart(2, '0');
+                return d.getFullYear() + '-' + mm + '-' + dd;
+            };
+
+            document.getElementById('dayselect').value = fmt(now);
+            document.getElementById('todayselect').value = fmt(now);
+
+            document.getElementById('Load').onclick = fetchStats;
+
+            // Load meter range to override date defaults
+            fetchMeterRange();
+        };
+    </script>
+</body>
+</html>

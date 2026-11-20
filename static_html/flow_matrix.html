@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VZEV Energiefluss-Matrix</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ib3JhbmdlIj4KICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI1Ii8+CiAgPGcgc3Ryb2tlPSJvcmFuZ2UiIHN0cm9rZS13aWR0aD0iMiI+CiAgICA8bGluZSB4MT0iMTIiIHkxPSIxIiB4Mj0iMTIiIHkyPSI0Ii8+CiAgICA8bGluZSB4MT0iMTIiIHkxPSIyMCIgeDI9IjEyIiB5Mj0iMjMiLz4KICAgIDxsaW5lIHgxPSIxIiB5MT0iMTIiIHgyPSI0IiB5Mj0iMTIiLz4KICAgIDxsaW5lIHgxPSIyMCIgeTE9IjEyIiB4Mj0iMjMiIHkyPSIxMiIvPgogICAgPGxpbmUgeDE9IjQuMiIgeTE9IjQuMiIgeDI9IjYuNSIgeTI9IjYuNSIvPgogICAgPGxpbmUgeDE9IjE3LjUiIHkxPSIxNy41IiB4Mj0iMTkuOCIgeTI9IjE5LjgiLz4KICAgIDxsaW5lIHgxPSI0LjIiIHkxPSIxOS44IiB4Mj0iNi41IiB5Mj0iMTcuNSIvPgogICAgPGxpbmUgeDE9IjE3LjUiIHkxPSI2LjUiIHgyPSIxOS44IiB5Mj0iNC4yIi8+CjwvZz4KPC9zdmc+">
+    <script src="./plotly-2.0.0.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        input[type="date"] { padding: 8px; margin: 5px; }
+        button { padding: 10px 20px; margin: 5px; cursor: pointer; background: #2c7a7e; color: white; border: none; border-radius: 4px; }
+        button:hover { background: #236668; }
+        #error { color: red; padding: 10px; display: none; }
+        #loading { text-align: center; padding: 20px; font-size: 150%; color: #666; }
+        h2 { color: #2c7a7e; margin-top: 0; }
+        .back-link { margin-bottom: 20px; }
+        .back-link a { color: #2c7a7e; text-decoration: none; }
+        .back-link a:hover { text-decoration: underline; }
+        .matrix-container { overflow-x: auto; margin-top: 20px; }
+        table.matrix { border-collapse: collapse; font-size: 13px; min-width: 600px; }
+        table.matrix th, table.matrix td { padding: 8px 12px; border: 1px solid #e2e8f0; }
+        table.matrix th { background: #f0f7f8; font-weight: 600; text-align: right; position: sticky; top: 0; z-index: 1; }
+        table.matrix th:first-child, table.matrix td:first-child { text-align: left; background: #f7fafc; font-weight: 600; position: sticky; left: 0; z-index: 2; }
+        table.matrix td { text-align: right; font-family: monospace; }
+        table.matrix td.zero { color: #cbd5e0; }
+        table.matrix td.producer-row { background: #f0fff4; }
+        table.matrix tr.total-row { font-weight: bold; background: #edf2f7; }
+        table.matrix tr.total-row td:first-child { background: #e2e8f0; }
+        .summary-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin: 20px 0; }
+        .summary-card { background: #f7fafc; padding: 15px; border-radius: 8px; border-left: 4px solid #2c7a7e; }
+        .summary-card h3 { margin: 0 0 8px 0; font-size: 14px; color: #4a5568; }
+        .summary-card .value { font-size: 24px; font-weight: bold; color: #1a202c; font-family: monospace; }
+        .total-energy { border-left-color: #38a169; }
+        .total-energy .value { color: #38a169; }
+        .legend { display: flex; gap: 20px; margin: 15px 0; flex-wrap: wrap; font-size: 13px; }
+        .legend-item { display: flex; align-items: center; gap: 8px; }
+        .legend-color { width: 20px; height: 20px; border-radius: 4px; border: 1px solid #e2e8f0; }
+        .date-selector { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 15px; }
+        .date-selector label { font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="back-link">
+            <a href="../">&larr; Zurück zur Hauptansicht</a>
+        </div>
+        <div class="card">
+            <h1>⚡ Energiefluss-Matrix</h1>
+            <p style="color: #4a5568; margin-bottom: 15px;">Wer hat wie viel Solarstrom von wem bekommen (CHF / kWh)</p>
+
+            <div class="date-selector">
+                <label>Von:</label>
+                <input type="date" id="dayselect">
+                <label>Bis:</label>
+                <input type="date" id="todayselect">
+                <button id="Load">Laden</button>
+            </div>
+
+            <div id="error"></div>
+            <div id="loading">Lädt...</div>
+
+            <div id="summary" style="display: none;"></div>
+
+            <div id="matrix-container" class="matrix-container" style="display: none;"></div>
+        </div>
+    </div>
+
+    <script>
+        let statsData = null;
+        let meterDataRange = null;
+
+        function format_kwh(val) {
+            if (val === 0 || val === '0') return '';
+            return val.toFixed(2) + ' kWh';
+        }
+
+        function format_kwh_full(val) {
+            return val.toFixed(2) + ' kWh';
+        }
+
+        function format_chf(val) {
+            if (val === 0 || val === '0') return '';
+            return val.toFixed(2) + ' CHF';
+        }
+
+        function format_chf_full(val) {
+            return val.toFixed(2) + ' CHF';
+        }
+
+        async function fetchStats() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('error').style.display = 'none';
+            document.getElementById('summary').style.display = 'none';
+            document.getElementById('matrix-container').style.display = 'none';
+            document.getElementById('summary').innerHTML = '';
+            document.getElementById('matrix-container').innerHTML = '';
+
+            const start = document.getElementById('dayselect').value;
+            const end = document.getElementById('todayselect').value;
+            const params = new URLSearchParams();
+
+            if (start) {
+                const d = new Date(start);
+                // Use local time: date picker gives "YYYY-MM-DD" in local time.
+                // new Date("YYYY-MM-DD") parses as local midnight, so the epoch
+                // covers the full local day.
+                params.append('epoch', Math.floor(d.getTime() / 1000));
+            }
+            if (end) {
+                const d2 = new Date(end);
+                d2.setHours(23, 59, 59, 999);
+                params.append('to', Math.floor(d2.getTime() / 1000));
+            }
+
+            try {
+                const response = await fetch('../api/stats?' + params.toString());
+                if (!response.ok) {
+                    throw new Error('HTTP ' + response.status);
+                }
+                const json = await response.json();
+                statsData = json;
+                renderMatrix(json);
+            } catch (e) {
+                console.error('Statistics fetch failed:', e);
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error').textContent = 'Fehler beim Laden der Statistiken: ' + e.message;
+            }
+
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        function renderMatrix(data) {
+            const meters = data.meter_stats;
+            const flow_matrix = data.flow_matrix;
+            const community = data.community;
+            const rates = data.rates || { internal_rate: 0 };
+
+            // Internal rate for CHF conversion (what producers get paid per kWh for local sales)
+            const internalRate = rates.internal_rate || 0;
+
+            // Identify producers (meters with production > 0)
+            const producerIndices = [];
+            meters.forEach((m, idx) => {
+                if (m.total_prod_kwh > 0) {
+                    producerIndices.push(idx);
+                }
+            });
+
+            // Identify consumers (meters with consumption > 0)
+            const consumerIndices = [];
+            meters.forEach((m, idx) => {
+                if (m.total_cons_kwh > 0) {
+                    consumerIndices.push(idx);
+                }
+            });
+
+            // Summary cards
+            let summaryHtml = '<div class="summary-cards">';
+            summaryHtml += `
+                <div class="summary-card total-energy">
+                    <h3>Gesamte interne Energie</h3>
+                    <div class="value">${format_kwh_full(community.total_internal_energy)}</div>
+                    <div style="font-size: 14px; color: #38a169;">${format_chf_full(community.total_internal_energy * internalRate)}</div>
+                </div>
+                <div class="summary-card">
+                    <h3>Netzbezug</h3>
+                    <div class="value">${format_kwh_full(community.total_grid_consumption)}</div>
+                </div>
+                <div class="summary-card">
+                    <h3>Netzeinspeisung</h3>
+                    <div class="value">${format_kwh_full(community.total_grid_feedin)}</div>
+                </div>
+                <div class="summary-card">
+                    <h3>Eigenständigkeit</h3>
+                    <div class="value">${(community.self_sufficiency_ratio * 100).toFixed(1)}%</div>
+                </div>
+            `;
+            summaryHtml += '</div>';
+            document.getElementById('summary').innerHTML = summaryHtml;
+            document.getElementById('summary').style.display = 'block';
+
+            // Legend
+            let legendHtml = '<div class="legend">';
+            legendHtml += '<div class="legend-item"><div class="legend-color" style="background: #f0fff4;"></div>Zeile = Produzent (hat Solarstrom produziert)</div>';
+            legendHtml += '<div class="legend-item"><div class="legend-color" style="background: #fff;"></div>Zeile = Keine Produktion</div>';
+            legendHtml += '<div class="legend-item"><div class="legend-color" style="background: #edf2f7;"></div>Total-Zeile/Spalte</div>';
+            legendHtml += '<div class="legend-item"><span style="color: #cbd5e0;">0.00 CHF</span> = Kein Energiefluss</div>';
+            legendHtml += '<div class="legend-item"><strong>Interner Tarif: ' + internalRate.toFixed(3) + ' CHF/kWh</strong></div>';
+            legendHtml += '</div>';
+            document.getElementById('summary').innerHTML += legendHtml;
+
+            // Build matrix HTML - only producer rows, consumer columns (CHF values)
+            let matrixHtml = '<h3>Energieflüsse in CHF (interner Tarif: ' + internalRate.toFixed(3) + ' CHF/kWh)</h3>';
+            matrixHtml += '<table class="matrix">';
+
+            // Header row
+            matrixHtml += '<tr><th style="min-width: 180px;">Von Produzent ↓ / An Verbraucher →</th>';
+            consumerIndices.forEach(consumerIdx => {
+                const m = meters[consumerIdx];
+                matrixHtml += '<th style="min-width: 140px; white-space: nowrap;">' + m.name + '</th>';
+            });
+            // Total column
+            matrixHtml += '<th style="min-width: 120px;">Total (CHF)</th>';
+            matrixHtml += '</tr>';
+
+            // Data rows - only producers
+            producerIndices.forEach((producerIdx, rowIdx) => {
+                const producer = meters[producerIdx];
+                matrixHtml += '<tr class="producer-row">';
+                matrixHtml += '<td style="min-width: 180px;">' + producer.name + '</td>';
+
+                let rowTotalChf = 0;
+                consumerIndices.forEach(consumerIdx => {
+                    const flowKwh = flow_matrix[producerIdx][consumerIdx];
+                    const flowChf = flowKwh * internalRate;
+                    rowTotalChf += flowChf;
+                    const val = flowChf > 0.005 ? format_chf(flowChf) : '';
+                    const cls = flowChf > 0.005 ? '' : 'zero';
+                    matrixHtml += '<td class="' + cls + '" style="min-width: 140px;">' + val + '</td>';
+                });
+                // Row total in CHF
+                matrixHtml += '<td style="min-width: 120px; font-weight: bold;">' + format_chf_full(rowTotalChf) + '</td>';
+                matrixHtml += '</tr>';
+            });
+
+            // Total row (column totals) in CHF
+            matrixHtml += '<tr class="total-row">';
+            matrixHtml += '<td style="min-width: 180px;">Total (CHF)</td>';
+
+            let grandTotalChf = 0;
+            consumerIndices.forEach(consumerIdx => {
+                let colTotalChf = 0;
+                producerIndices.forEach(producerIdx => {
+                    colTotalChf += flow_matrix[producerIdx][consumerIdx] * internalRate;
+                });
+                grandTotalChf += colTotalChf;
+                matrixHtml += '<td style="min-width: 140px;">' + format_chf_full(colTotalChf) + '</td>';
+            });
+
+            matrixHtml += '<td style="min-width: 120px;">' + format_chf_full(grandTotalChf) + '</td>';
+            matrixHtml += '</tr>';
+
+            matrixHtml += '</table>';
+
+            // Add kWh matrix as well for reference
+            matrixHtml += '<div style="margin-top: 30px;">';
+            matrixHtml += '<h3 style="color: #4a5568;">Referenz: Energieflüsse in kWh</h3>';
+            matrixHtml += '<div style="overflow-x: auto;">';
+            matrixHtml += '<table class="matrix" style="font-size: 11px;">';
+
+            // Header row
+            matrixHtml += '<tr><th style="min-width: 180px;">Von Produzent ↓ / An Verbraucher →</th>';
+            consumerIndices.forEach(consumerIdx => {
+                const m = meters[consumerIdx];
+                matrixHtml += '<th style="min-width: 100px; white-space: nowrap;">' + m.name + '</th>';
+            });
+            matrixHtml += '<th style="min-width: 100px;">Total (kWh)</th>';
+            matrixHtml += '</tr>';
+
+            // Data rows - only producers
+            producerIndices.forEach((producerIdx, rowIdx) => {
+                const producer = meters[producerIdx];
+                matrixHtml += '<tr class="producer-row">';
+                matrixHtml += '<td style="min-width: 180px;">' + producer.name + '</td>';
+
+                let rowTotalKwh = 0;
+                consumerIndices.forEach(consumerIdx => {
+                    const flow = flow_matrix[producerIdx][consumerIdx];
+                    rowTotalKwh += flow;
+                    const val = flow > 0.005 ? flow.toFixed(2) : '';
+                    const cls = flow > 0.005 ? '' : 'zero';
+                    matrixHtml += '<td class="' + cls + '" style="min-width: 100px;">' + val + '</td>';
+                });
+                matrixHtml += '<td style="min-width: 100px; font-weight: bold;">' + format_kwh_full(rowTotalKwh) + '</td>';
+                matrixHtml += '</tr>';
+            });
+
+            // Total row
+            matrixHtml += '<tr class="total-row">';
+            matrixHtml += '<td style="min-width: 180px;">Total</td>';
+
+            let grandTotalKwh = 0;
+            consumerIndices.forEach(consumerIdx => {
+                let colTotal = 0;
+                producerIndices.forEach(producerIdx => {
+                    colTotal += flow_matrix[producerIdx][consumerIdx];
+                });
+                grandTotalKwh += colTotal;
+                matrixHtml += '<td style="min-width: 100px;">' + format_kwh_full(colTotal) + '</td>';
+            });
+
+            matrixHtml += '<td style="min-width: 100px;">' + format_kwh_full(grandTotalKwh) + '</td>';
+            matrixHtml += '</tr>';
+
+            matrixHtml += '</table>';
+            matrixHtml += '</div>';
+            matrixHtml += '</div>';
+
+            // Add note about matrix interpretation
+            matrixHtml += '<div style="margin-top: 15px; padding: 15px; background: #f7fafc; border-radius: 8px; font-size: 13px; color: #4a5568;">';
+            matrixHtml += '<strong>Interpretation:</strong> Die Matrix zeigt, wie viel Energie (kWh) und Geld (CHF) von jedem Produzenten (Zeilen) an jeden Verbraucher (Spalten) innerhalb der vZEV geflossen ist. ';
+            matrixHtml += 'Die CHF-Werte basieren auf dem internen Tarif (' + internalRate.toFixed(3) + ' CHF/kWh), den Produzenten für lokal verkauften Solarstrom erhalten. ';
+            matrixHtml += 'Die Werte basieren auf der proportionalen Zuteilung der internen Energie (Produktionsanteil × Verbrauchsanteil). ';
+            matrixHtml += 'Die Diagonale (Produzent = Verbraucher) entspricht dem Eigenverbrauch. ';
+            matrixHtml += 'Nur Zähler mit Produktion > 0 werden als Zeilen angezeigt; nur Zähler mit Verbrauch > 0 als Spalten.';
+            matrixHtml += '</div>';
+
+            document.getElementById('matrix-container').innerHTML = matrixHtml;
+            document.getElementById('matrix-container').style.display = 'block';
+        }
+
+        async function fetchMeterRange() {
+            try {
+                const response = await fetch('../api/meters');
+                if (response.ok) {
+                    const meter = await response.json();
+                    if (meter.data_range) {
+                        meterDataRange = meter.data_range;
+                        setDefaultDateRange();
+                    }
+                }
+            } catch (e) {
+                console.log('Meter range not available:', e);
+            }
+        }
+
+        function setDefaultDateRange() {
+            if (!meterDataRange) return;
+            var lastDate = new Date(meterDataRange.last_epoch * 1000);
+            var firstDate = new Date(meterDataRange.first_epoch * 1000);
+            var defaultFrom = new Date(lastDate.getTime() - 7 * 86400 * 1000);
+            if (defaultFrom < firstDate) defaultFrom = firstDate;
+
+            var fmt = d => {
+                var dd = String(d.getDate()).padStart(2, '0');
+                var mm = String(d.getMonth() + 1).padStart(2, '0');
+                return d.getFullYear() + '-' + mm + '-' + dd;
+            };
+
+            var daySelect = document.getElementById('dayselect');
+            var todaySelect = document.getElementById('todayselect');
+            daySelect.min = fmt(firstDate);
+            daySelect.max = fmt(lastDate);
+            todaySelect.min = fmt(firstDate);
+            todaySelect.max = fmt(lastDate);
+            daySelect.value = fmt(defaultFrom);
+            todaySelect.value = fmt(lastDate);
+        }
+
+        window.onload = function() {
+            const now = new Date();
+            const fmt = d => {
+                const dd = String(d.getDate()).padStart(2, '0');
+                const mm = String(d.getMonth() + 1).padStart(2, '0');
+                return d.getFullYear() + '-' + mm + '-' + dd;
+            };
+
+            document.getElementById('dayselect').value = fmt(now);
+            document.getElementById('todayselect').value = fmt(now);
+
+            document.getElementById('Load').onclick = fetchStats;
+
+            // Load meter range to override date defaults
+            fetchMeterRange();
+        };
+    </script>
+</body>
+</html>

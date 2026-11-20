@@ -1,0 +1,35 @@
+/*
+ * Copyright (c) 2026 Thomas Meyer <thomas@familiemeyer.ch>
+ * SPDX-License-Identifier: MIT
+ */
+
+SPC
+0200
+1
+CH973000522810925900C
+S
+Example Energy Cooperative
+Main Street
+1
+8000
+Zurich
+CH
+
+
+
+CHF1Zeile	Wert	Feld
+5–11	S / Example Energy Cooperative / Main Street 1 / – / 8000 / Zurich / CH	Zahlungsempfänger
+12–18	(7× leer)	Übergeordneter Zahlungsempfänger (nicht verwendet)
+19	(leer)	Betrag – offen, Zahlender trägt ihn ein
+20	CHF	Währung
+21–27	S / Example Customer / Customer Street 5 / – / 8000 / Zurich / CH	Zahlungspflichtiger
+28–29	NON / (leer)	Referenz
+30	Energie VZEV Zaehler...	Mitteilung
+31	EPD	Trailer (Pflicht)
+Presented file2
+
+
+QRR
+000000000000000009601944434
+
+EPD

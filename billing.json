@@ -1,0 +1,23 @@
+{
+    "summed_meter_id": "CH99999999999999999999999999999999",
+    "grid_consumption_rate": 0.3223,
+    "internal_rate": 0.201,
+    "grid_feedin_rate": 0.082,
+    "monthly_fee": 6.0,
+    "vzev_share_fee": 3.1,
+    "billing_cost": 3.0,
+    "creditor_name": "Example Energy Cooperative",
+    "creditor_street": "Main Street",
+    "creditor_house": "1",
+    "creditor_postcode": "8000",
+    "creditor_city": "Zurich",
+    "creditor_country": "CH",
+    "creditor_iban": "CH00 0000 0000 0000 0000 0",
+    "meters": [
+        {"id": "CH11111111111111111111111111111111", "name": "John Doe", "address": "Solar Lane 1", "address_line2": "8000 Zurich"},
+        {"id": "CH22222222222222222222222222222222", "name": "Jane Smith", "address": "Solar Lane 2", "address_line2": "8000 Zurich"},
+        {"id": "CH33333333333333333333333333333333", "name": "Bob Wilson", "address": "Solar Lane 3", "address_line2": "8000 Zurich"},
+        {"id": "CH44444444444444444444444444444444", "name": "Alice Brown", "address": "Solar Lane 4", "address_line2": "8000 Zurich"},
+        {"id": "CH55555555555555555555555555555555", "name": "Charlie Green", "address": "Solar Lane 5", "address_line2": "8000 Zurich"}
+    ]
+}

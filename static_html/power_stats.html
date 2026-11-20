@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VZEV Leistungsstatistik</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ib3JhbmdlIj4KICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI1Ii8+CiAgPGcgc3Ryb2tlPSJvcmFuZ2UiIHN0cm9rZS13aWR0aD0iMiI+CiAgICA8bGluZSB4MT0iMTIiIHkxPSIxIiB4Mj0iMTIiIHkyPSI0Ii8+CiAgICA8bGluZSB4MT0iMTIiIHkxPSIyMCIgeDI9IjEyIiB5Mj0iMjMiLz4KICAgIDxsaW5lIHgxPSIxIiB5MT0iMTIiIHgyPSI0IiB5Mj0iMTIiLz4KICAgIDxsaW5lIHgxPSIyMCIgeTE9IjEyIHI9IjEyIiB4Mj0iMjMiIHkyPSIxMiIvPgo8L2c+Cjwvc3ZnPg==">
+    <script src="./plotly-2.0.0.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        input[type="date"] { padding: 8px; margin: 5px; }
+        button { padding: 10px 20px; margin: 5px; cursor: pointer; background: #2c7a7e; color: white; border: none; border-radius: 4px; }
+        #error { color: #e53e3e; padding: 10px; display: none; }
+        #loading { text-align: center; padding: 20px; font-size: 150%; color: #666; display: none; }
+        h1 { color: #2c7a7e; margin-top: 0; }
+        h2 { color: #2c7a7e; margin-top: 0; margin-bottom: 10px; }
+        .chart-container { margin-top: 20px; height: 400px; }
+        .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 15px; }
+        .stat-card { background: #f0f7f8; border-radius: 8px; padding: 15px; text-align: center; border: 1px solid #b2f5ea; }
+        .stat-card .stat-label { font-size: 12px; color: #4a5568; text-transform: uppercase; letter-spacing: 0.5px; }
+        .stat-card .stat-value { font-size: 28px; font-weight: bold; margin: 5px 0; }
+        .stat-card .stat-unit { font-size: 14px; color: #718096; }
+        .stat-card.min .stat-value { color: #38a169; }
+        .stat-card.max .stat-value { color: #e53e3e; }
+        .stat-card.avg .stat-value { color: #2c7a7e; }
+        .back-link { margin-bottom: 20px; }
+        .back-link a { color: #2c7a7e; text-decoration: none; }
+        .legend-item { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+        @media (max-width: 800px) {
+            .stats-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="back-link">
+            <a href="../">&larr; Zurück zur Hauptansicht</a>
+        </div>
+        <div class="card">
+            <h1>⚡ Leistungsstatistik</h1>
+            <div id="error"></div>
+            <div>
+                Von: <input type="date" id="dayselect">
+                Bis: <input type="date" id="todayselect">
+                <button id="Load">Laden</button>
+            </div>
+            <div id="loading">Lädt...</div>
+            <div id="stats-container"></div>
+        </div>
+    </div>
+
+    <script>
+        let intervalData = null;
+        let meterDataRange = null;
+
+        // Each 15-min slot is 0.25h, so kW = kWh * 4
+        const SLOT_HOURS = 0.25;
+
+        function kwhToKw(kwh) {
+            return kwh / SLOT_HOURS;
+        }
+
+        function formatKw(val) {
+            return val.toFixed(2) + ' kW';
+        }
+
+        function formatKwh(val) {
+            return val.toFixed(2) + ' kWh';
+        }
+
+        // Compute min/max/avg from an array of kWh values
+        function computeStats(values) {
+            const valid = values.filter(v => v !== null && v !== undefined && !isNaN(v));
+            if (valid.length === 0) {
+                return { min: 0, max: 0, avg: 0, count: 0 };
+            }
+            let min = Infinity, max = -Infinity, sum = 0;
+            for (const v of valid) {
+                if (v < min) min = v;
+                if (v > max) max = v;
+                sum += v;
+            }
+            return {
+                min: kwhToKw(min),
+                max: kwhToKw(max),
+                avg: kwhToKw(sum / valid.length),
+                count: valid.length
+            };
+        }
+
+        // Sum grid draw / feed-in kWh, optionally restricted to [startMs, endMs].
+        function computeGridDrawTotals(data, startMs, endMs) {
+            const x = data.x;
+            let draw = 0, feedin = 0;
+            for (let i = 0; i < x.length; i++) {
+                if (startMs !== null && x[i] < startMs) continue;
+                if (endMs !== null && x[i] > endMs) continue;
+                const d = data.grid_draw_kwh[i];
+                const f = data.grid_feedin_kwh[i];
+                if (d !== null && d !== undefined) draw += d;
+                if (f !== null && f !== undefined) feedin += f;
+            }
+            return { draw, feedin };
+        }
+
+        function renderGridDrawSection(data) {
+            const totalElId = 'grid-draw-total';
+            const initialTotals = computeGridDrawTotals(data, null, null);
+
+            let html = `
+                <h2>Netzbezug (Leistung vom Stromnetz)</h2>
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-label"><span class="legend-item" style="background:#e53e3e"></span>Netzbezug (angezeigter Zeitraum)</div>
+                        <div class="stat-value" id="${totalElId}-draw" style="color:#e53e3e">${formatKwh(initialTotals.draw)}</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label"><span class="legend-item" style="background:#38a169"></span>Netzeinspeisung (angezeigter Zeitraum)</div>
+                        <div class="stat-value" id="${totalElId}-feedin" style="color:#38a169">${formatKwh(initialTotals.feedin)}</div>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <div id="grid-draw-chart" style="height: 400px;"></div>
+                </div>
+                <p style="font-size: 12px; color: #e53e3e; margin-top: 5px;">
+                    ⚠️ Zeitangaben sind in UTC.
+                </p>
+            `;
+
+            const container = document.getElementById('grid-draw-section');
+            container.innerHTML = html;
+
+            renderGridDrawChart(data).then(function(gd) {
+                gd.on('plotly_relayout', function(ev) {
+                    let startMs = null, endMs = null;
+                    if (ev['xaxis.range[0]'] !== undefined && ev['xaxis.range[1]'] !== undefined) {
+                        startMs = new Date(ev['xaxis.range[0]']).getTime();
+                        endMs = new Date(ev['xaxis.range[1]']).getTime();
+                    } else if (ev['xaxis.autorange']) {
+                        startMs = null;
+                        endMs = null;
+                    } else {
+                        return;
+                    }
+
+                    const totals = computeGridDrawTotals(data, startMs, endMs);
+                    const drawEl = document.getElementById(totalElId + '-draw');
+                    const feedinEl = document.getElementById(totalElId + '-feedin');
+                    if (drawEl) drawEl.textContent = formatKwh(totals.draw);
+                    if (feedinEl) feedinEl.textContent = formatKwh(totals.feedin);
+                });
+            });
+        }
+
+        function renderGridDrawChart(data) {
+            // Convert kWh per slot to kW (kWh / 0.25h)
+            const drawKw = data.grid_draw_kwh.map(v => v !== null && v !== undefined ? kwhToKw(v) : null);
+            const feedinKw = data.grid_feedin_kwh.map(v => v !== null && v !== undefined ? kwhToKw(v) : null);
+
+            const drawTrace = {
+                x: data.x,
+                y: drawKw,
+                name: 'Netzbezug (kW)',
+                type: 'scatter',
+                mode: 'lines',
+                line: { color: '#e53e3e', width: 2 },
+                fill: 'tozeroy',
+                fillcolor: 'rgba(229, 62, 62, 0.15)',
+                hovertemplate: '%{y:.2f} kW<extra></extra>'
+            };
+
+            const feedinTrace = {
+                x: data.x,
+                y: feedinKw,
+                name: 'Netzeinspeisung (kW)',
+                type: 'scatter',
+                mode: 'lines',
+                line: { color: '#38a169', width: 2 },
+                fill: 'tozeroy',
+                fillcolor: 'rgba(56, 161, 105, 0.15)',
+                hovertemplate: '%{y:.2f} kW<extra></extra>'
+            };
+
+            // Min/max markers
+            const annotations = [];
+            if (data.grid_draw_kwh.length > 0) {
+                let maxIdx = 0, minIdx = 0;
+                for (let i = 0; i < drawKw.length; i++) {
+                    if (drawKw[i] !== null && drawKw[i] > drawKw[maxIdx]) maxIdx = i;
+                    if (drawKw[i] !== null && drawKw[i] < drawKw[minIdx]) minIdx = i;
+                }
+                annotations.push({
+                    x: data.x[maxIdx],
+                    y: drawKw[maxIdx],
+                    text: 'Max: ' + drawKw[maxIdx].toFixed(2) + ' kW',
+                    showarrow: true,
+                    arrowhead: 2,
+                    arrowsize: 1,
+                    arrowwidth: 2,
+                    arrowcolor: '#e53e3e',
+                    ax: 0,
+                    ay: -30
+                });
+                annotations.push({
+                    x: data.x[minIdx],
+                    y: drawKw[minIdx],
+                    text: 'Min: ' + drawKw[minIdx].toFixed(2) + ' kW',
+                    showarrow: true,
+                    arrowhead: 2,
+                    arrowsize: 1,
+                    arrowwidth: 2,
+                    arrowcolor: '#38a169',
+                    ax: 0,
+                    ay: 30
+                });
+            }
+
+            const layout = {
+                barmode: 'overlay',
+                xaxis: { title: 'Zeit', type: 'date' },
+                yaxis: { title: 'Leistung (kW)' },
+                font: { size: 12 },
+                height: 400,
+                margin: { t: 30, r: 30, b: 50 },
+                annotations: annotations
+            };
+
+            return Plotly.newPlot('grid-draw-chart', [feedinTrace, drawTrace], layout, { displaylogo: false });
+        }
+
+        // Sum kWh per producer meter (and overall), optionally restricted to [startMs, endMs].
+        // Returns { total, perMeter: [{ idx, kwh }, ...] } — perMeter covers every meter index.
+        function computeInternalSalesTotals(data, startMs, endMs) {
+            const meters = data.meters;
+            const x = data.x;
+            const perMeterKwh = meters.map(() => 0);
+            let total = 0;
+            for (let i = 0; i < x.length; i++) {
+                if (startMs !== null && x[i] < startMs) continue;
+                if (endMs !== null && x[i] > endMs) continue;
+                meters.forEach((m, j) => {
+                    const vals = data.prod_int_kwh[j] || [];
+                    const v = vals[i];
+                    if (v !== null && v !== undefined) {
+                        perMeterKwh[j] += v;
+                        total += v;
+                    }
+                });
+            }
+            return { total, perMeter: perMeterKwh };
+        }
+
+        function renderInternalSalesSection(data) {
+            const chartId = 'internal-sales-chart';
+            const totalElId = 'internal-sales-total';
+            const meters = data.meters;
+            const producedSeries = [];
+
+            // Color palette for producers
+            const colors = ['#f5b041', '#1f77b4', '#9b59b6', '#38a169', '#8e44ad', '#e67e22'];
+
+            // Track which meter indices are actually plotted (have any data), and their color
+            const shownMeterIdx = [];
+
+            meters.forEach((m, j) => {
+                const vals = data.prod_int_kwh[j] || [];
+                const hasData = vals.some(v => v > 0);
+                if (!hasData) return;
+
+                shownMeterIdx.push(j);
+                const color = colors[j % colors.length];
+                producedSeries.push({
+                    x: data.x,
+                    y: vals.map(v => kwhToKw(v)),
+                    name: m.name,
+                    type: 'scatter',
+                    mode: 'lines',
+                    line: { color: color, width: 1.5 },
+                    stackgroup: 'sold',
+                    hovertemplate: m.name + ': %{y:.2f} kW<extra></extra>'
+                });
+            });
+
+            // Total sold trace (sum of all producers, computed in frontend)
+            const totalVals = data.x.map((ts, i) => {
+                let sum = 0;
+                meters.forEach((m, j) => {
+                    const vals = data.prod_int_kwh[j] || [];
+                    if (vals[i] !== undefined && vals[i] !== null) sum += vals[i];
+                });
+                return kwhToKw(sum);
+            });
+
+            producedSeries.push({
+                x: data.x,
+                y: totalVals,
+                name: 'Gesamt verkauft',
+                type: 'scatter',
+                mode: 'lines',
+                line: { color: '#2c7a7e', width: 3 },
+                hovertemplate: 'Gesamt: %{y:.2f} kW<extra></extra>'
+            });
+
+            // Sums for the full loaded range initially (updated on zoom/pan below)
+            const initialTotals = computeInternalSalesTotals(data, null, null);
+
+            const meterCardsHtml = shownMeterIdx.map(j => {
+                const color = colors[j % colors.length];
+                return `
+                    <div class="stat-card">
+                        <div class="stat-label"><span class="legend-item" style="background:${color}"></span>${meters[j].name}</div>
+                        <div class="stat-value" id="${totalElId}-m${j}" style="color:${color}">${formatKwh(initialTotals.perMeter[j])}</div>
+                    </div>
+                `;
+            }).join('');
+
+            let html = `
+                <h2>Interner Verkauf (Leistung an andere Mitglieder)</h2>
+                <p style="font-size: 13px; color: #4a5568; margin-bottom: 10px;">
+                    Summe der einzelnen Produzenten‑Verkäufe ergibt den Gesamtverkauf (berechnet im Browser).
+                </p>
+                <div class="stats-grid">
+                    ${meterCardsHtml}
+                    <div class="stat-card avg">
+                        <div class="stat-label">Gesamtverkauf (angezeigter Zeitraum)</div>
+                        <div class="stat-value" id="${totalElId}">${formatKwh(initialTotals.total)}</div>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <div id="${chartId}" style="height: 400px;"></div>
+                </div>
+                <p style="font-size: 12px; color: #e53e3e; margin-top: 5px;">
+                    ⚠️ Zeitangaben sind in UTC.
+                </p>
+            `;
+
+            const container = document.getElementById('internal-sales-section');
+            container.innerHTML = html;
+
+            const layout = {
+                xaxis: { title: 'Zeit', type: 'date' },
+                yaxis: { title: 'Leistung (kW)' },
+                font: { size: 12 },
+                height: 400,
+                margin: { t: 30, r: 30, b: 50 },
+                barmode: 'stack'
+            };
+
+            Plotly.newPlot(chartId, producedSeries, layout, { displaylogo: false }).then(function(gd) {
+                gd.on('plotly_relayout', function(ev) {
+                    let startMs = null, endMs = null;
+                    if (ev['xaxis.range[0]'] !== undefined && ev['xaxis.range[1]'] !== undefined) {
+                        startMs = new Date(ev['xaxis.range[0]']).getTime();
+                        endMs = new Date(ev['xaxis.range[1]']).getTime();
+                    } else if (ev['xaxis.autorange']) {
+                        startMs = null;
+                        endMs = null;
+                    } else {
+                        return; // relayout event unrelated to x-axis zoom/pan
+                    }
+
+                    const totals = computeInternalSalesTotals(data, startMs, endMs);
+
+                    const totalEl = document.getElementById(totalElId);
+                    if (totalEl) totalEl.textContent = formatKwh(totals.total);
+
+                    shownMeterIdx.forEach(j => {
+                        const el = document.getElementById(totalElId + '-m' + j);
+                        if (el) el.textContent = formatKwh(totals.perMeter[j]);
+                    });
+                });
+            });
+        }
+
+        // Sum kWh per consumer meter (and overall), optionally restricted to [startMs, endMs].
+        // Returns { total, perMeter: [{ idx, kwh }, ...] } — perMeter covers every meter index.
+        function computeInternalDrawTotals(data, startMs, endMs) {
+            const meters = data.meters;
+            const x = data.x;
+            const perMeterKwh = meters.map(() => 0);
+            let total = 0;
+            for (let i = 0; i < x.length; i++) {
+                if (startMs !== null && x[i] < startMs) continue;
+                if (endMs !== null && x[i] > endMs) continue;
+                meters.forEach((m, j) => {
+                    const vals = data.cons_int_kwh[j] || [];
+                    const v = vals[i];
+                    if (v !== null && v !== undefined) {
+                        perMeterKwh[j] += v;
+                        total += v;
+                    }
+                });
+            }
+            return { total, perMeter: perMeterKwh };
+        }
+
+        function renderInternalDrawSection(data) {
+            const chartId = 'internal-draw-chart';
+            const totalElId = 'internal-draw-total';
+            const meters = data.meters;
+
+            const colors = ['#f5b041', '#1f77b4', '#9b59b6', '#38a169', '#8e44ad', '#e67e22'];
+
+            const drawSeries = [];
+
+            // Track which meter indices are actually plotted (have any data), and their color
+            const shownMeterIdx = [];
+
+            meters.forEach((m, j) => {
+                const vals = data.cons_int_kwh[j] || [];
+                const hasData = vals.some(v => v > 0);
+                if (!hasData) return;
+
+                shownMeterIdx.push(j);
+                const color = colors[j % colors.length];
+                drawSeries.push({
+                    x: data.x,
+                    y: vals.map(v => kwhToKw(v)),
+                    name: m.name,
+                    type: 'scatter',
+                    mode: 'lines',
+                    line: { color: color, width: 1.5 },
+                    stackgroup: 'draw',
+                    hovertemplate: m.name + ': %{y:.2f} kW<extra></extra>'
+                });
+            });
+
+            // Total internal draw (sum of all consumers, computed in frontend)
+            const totalVals = data.x.map((ts, i) => {
+                let sum = 0;
+                meters.forEach((m, j) => {
+                    const vals = data.cons_int_kwh[j] || [];
+                    if (vals[i] !== undefined && vals[i] !== null) sum += vals[i];
+                });
+                return kwhToKw(sum);
+            });
+
+            drawSeries.push({
+                x: data.x,
+                y: totalVals,
+                name: 'Gesamt intern',
+                type: 'scatter',
+                mode: 'lines',
+                line: { color: '#2c7a7e', width: 3 },
+                hovertemplate: 'Gesamt: %{y:.2f} kW<extra></extra>'
+            });
+
+            // Sums for the full loaded range initially (updated on zoom/pan below)
+            const initialTotals = computeInternalDrawTotals(data, null, null);
+
+            const meterCardsHtml = shownMeterIdx.map(j => {
+                const color = colors[j % colors.length];
+                return `
+                    <div class="stat-card">
+                        <div class="stat-label"><span class="legend-item" style="background:${color}"></span>${meters[j].name}</div>
+                        <div class="stat-value" id="${totalElId}-m${j}" style="color:${color}">${formatKwh(initialTotals.perMeter[j])}</div>
+                    </div>
+                `;
+            }).join('');
+
+            let html = `
+                <h2>Interner Bezug (Leistung von lokaler Erzeugung)</h2>
+                <p style="font-size: 13px; color: #4a5568; margin-bottom: 10px;">
+                    Summe der einzelnen Verbraucher‑Bezüge ergibt den Gesamtinternverbrauch (berechnet im Browser).
+                </p>
+                <div class="stats-grid">
+                    ${meterCardsHtml}
+                    <div class="stat-card avg">
+                        <div class="stat-label">Gesamtinternverbrauch (angezeigter Zeitraum)</div>
+                        <div class="stat-value" id="${totalElId}">${formatKwh(initialTotals.total)}</div>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <div id="${chartId}" style="height: 400px;"></div>
+                </div>
+                <p style="font-size: 12px; color: #e53e3e; margin-top: 5px;">
+                    ⚠️ Zeitangaben sind in UTC.
+                </p>
+            `;
+
+            const container = document.getElementById('internal-draw-section');
+            container.innerHTML = html;
+
+            const layout = {
+                xaxis: { title: 'Zeit', type: 'date' },
+                yaxis: { title: 'Leistung (kW)' },
+                font: { size: 12 },
+                height: 400,
+                margin: { t: 30, r: 30, b: 50 },
+                barmode: 'stack'
+            };
+
+            Plotly.newPlot(chartId, drawSeries, layout, { displaylogo: false }).then(function(gd) {
+                gd.on('plotly_relayout', function(ev) {
+                    let startMs = null, endMs = null;
+                    if (ev['xaxis.range[0]'] !== undefined && ev['xaxis.range[1]'] !== undefined) {
+                        startMs = new Date(ev['xaxis.range[0]']).getTime();
+                        endMs = new Date(ev['xaxis.range[1]']).getTime();
+                    } else if (ev['xaxis.autorange']) {
+                        startMs = null;
+                        endMs = null;
+                    } else {
+                        return; // relayout event unrelated to x-axis zoom/pan
+                    }
+
+                    const totals = computeInternalDrawTotals(data, startMs, endMs);
+
+                    const totalEl = document.getElementById(totalElId);
+                    if (totalEl) totalEl.textContent = formatKwh(totals.total);
+
+                    shownMeterIdx.forEach(j => {
+                        const el = document.getElementById(totalElId + '-m' + j);
+                        if (el) el.textContent = formatKwh(totals.perMeter[j]);
+                    });
+                });
+            });
+        }
+
+        // Sum grid-draw / internal / total consumption kWh, optionally restricted to [startMs, endMs].
+        function computeTotalConsumptionTotals(data, startMs, endMs) {
+            const x = data.x;
+            let gridDraw = 0, internal = 0, total = 0;
+            for (let i = 0; i < x.length; i++) {
+                if (startMs !== null && x[i] < startMs) continue;
+                if (endMs !== null && x[i] > endMs) continue;
+                const g = data.grid_draw_kwh[i];
+                if (g !== null && g !== undefined) gridDraw += g;
+                (data.cons_int_kwh || []).forEach(meterArr => {
+                    const v = meterArr[i];
+                    if (v !== null && v !== undefined) internal += v;
+                });
+                const t = (data.total_cons_kwh || [])[i];
+                if (t !== null && t !== undefined) total += t;
+            }
+            return { gridDraw, internal, total };
+        }
+
+        function renderTotalConsumptionSection(data) {
+            const totalElId = 'total-consumption-total';
+
+            // Total consumption per slot in kW (kWh / 0.25h)
+            const totalKw = (data.total_cons_kwh || []).map(v => v !== null && v !== undefined ? kwhToKw(v) : null);
+
+            // cons_int_kwh is per-meter arrays, sum across meters per slot
+            const numSlots = data.x.length;
+            const internalTotals = new Array(numSlots).fill(0);
+            (data.cons_int_kwh || []).forEach(meterArr => {
+                meterArr.forEach((v, i) => {
+                    if (v !== null && v !== undefined) internalTotals[i] += v;
+                });
+            });
+            const internalKwVals = internalTotals.map(v => kwhToKw(v));
+
+            const gridDrawVals = (data.grid_draw_kwh || []).map(v => v !== null && v !== undefined ? kwhToKw(v) : 0);
+
+            const initialTotals = computeTotalConsumptionTotals(data, null, null);
+
+            let html = `
+                <h2>Gesamtverbrauch (Leistung, unabhängig von Quelle)</h2>
+                <p style="font-size: 13px; color: #4a5568; margin-bottom: 10px;">
+                    Gesamte Leistung, die von allen Zählern verbraucht wird &ndash; egal ob <span style="color:#38a169">lokale Erzeugung</span> oder <span style="color:#e53e3e">Netzbezug</span>.
+                </p>
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-label"><span class="legend-item" style="background:#e53e3e"></span>Vom Netz (angezeigter Zeitraum)</div>
+                        <div class="stat-value" id="${totalElId}-grid" style="color:#e53e3e">${formatKwh(initialTotals.gridDraw)}</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label"><span class="legend-item" style="background:#38a169"></span>Lokale Erzeugung (angezeigter Zeitraum)</div>
+                        <div class="stat-value" id="${totalElId}-internal" style="color:#38a169">${formatKwh(initialTotals.internal)}</div>
+                    </div>
+                    <div class="stat-card avg">
+                        <div class="stat-label">Gesamtverbrauch (angezeigter Zeitraum)</div>
+                        <div class="stat-value" id="${totalElId}-total">${formatKwh(initialTotals.total)}</div>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <div id="total-consumption-chart" style="height: 400px;"></div>
+                </div>
+                <p style="font-size: 12px; color: #e53e3e; margin-top: 5px;">
+                    ⚠️ Zeitangaben sind in UTC.
+                </p>
+            `;
+
+            const container = document.getElementById('total-consumption-section');
+            container.innerHTML = html;
+
+            const traces = [];
+
+            // Grid draw portion (orange-red, on top of internal)
+            if (numSlots > 0) {
+                traces.push({
+                    x: data.x,
+                    y: gridDrawVals,
+                    name: 'Vom Netz',
+                    type: 'scatter',
+                    mode: 'lines',
+                    line: { color: '#e53e3e', width: 1.5 },
+                    stackgroup: 'total',
+                    hovertemplate: 'Vom Netz: %{y:.2f} kW<extra></extra>'
+                });
+
+                traces.push({
+                    x: data.x,
+                    y: internalKwVals,
+                    name: 'Lokale Erzeugung',
+                    type: 'scatter',
+                    mode: 'lines',
+                    line: { color: '#38a169', width: 1.5 },
+                    stackgroup: 'total',
+                    hovertemplate: 'Lokal: %{y:.2f} kW<extra></extra>'
+                });
+
+                traces.push({
+                    x: data.x,
+                    y: totalKw,
+                    name: 'Gesamtverbrauch',
+                    type: 'scatter',
+                    mode: 'lines',
+                    line: { color: '#2c7a7e', width: 3 },
+                    hovertemplate: 'Gesamt: %{y:.2f} kW<extra></extra>'
+                });
+            }
+
+            const layout = {
+                xaxis: { title: 'Zeit', type: 'date' },
+                yaxis: { title: 'Leistung (kW)' },
+                font: { size: 12 },
+                height: 400,
+                margin: { t: 30, r: 30, b: 50 },
+                barmode: 'stack'
+            };
+
+            Plotly.newPlot('total-consumption-chart', traces, layout, { displaylogo: false }).then(function(gd) {
+                gd.on('plotly_relayout', function(ev) {
+                    let startMs = null, endMs = null;
+                    if (ev['xaxis.range[0]'] !== undefined && ev['xaxis.range[1]'] !== undefined) {
+                        startMs = new Date(ev['xaxis.range[0]']).getTime();
+                        endMs = new Date(ev['xaxis.range[1]']).getTime();
+                    } else if (ev['xaxis.autorange']) {
+                        startMs = null;
+                        endMs = null;
+                    } else {
+                        return;
+                    }
+
+                    const totals = computeTotalConsumptionTotals(data, startMs, endMs);
+                    const gridEl = document.getElementById(totalElId + '-grid');
+                    const internalEl = document.getElementById(totalElId + '-internal');
+                    const totalEl = document.getElementById(totalElId + '-total');
+                    if (gridEl) gridEl.textContent = formatKwh(totals.gridDraw);
+                    if (internalEl) internalEl.textContent = formatKwh(totals.internal);
+                    if (totalEl) totalEl.textContent = formatKwh(totals.total);
+                });
+            });
+        }
+
+        function renderDailyProfileSection(data) {
+            // Group total consumption by time-of-day (96 slots per day)
+            // For each of the 96 15-min slots in a day, collect values across all days
+            // and compute min, max, average.
+            const SLOT_MS = 15 * 60 * 1000; // 15 minutes in ms
+            const SLOTS_PER_DAY = 96;
+
+            // Map: slotIndex (0..95) -> array of kW values
+            const slotValues = new Array(SLOTS_PER_DAY);
+            for (let i = 0; i < SLOTS_PER_DAY; i++) slotValues[i] = [];
+
+            const consVals = data.total_cons_kwh || [];
+            const timestamps = data.x || [];
+
+            for (let i = 0; i < timestamps.length && i < consVals.length; i++) {
+                const val = consVals[i];
+                if (val === null || val === undefined) continue;
+                const ms = timestamps[i] % (24 * 60 * 60 * 1000); // ms since midnight UTC
+                const slotIdx = Math.floor(ms / SLOT_MS);
+                if (slotIdx >= 0 && slotIdx < SLOTS_PER_DAY) {
+                    slotValues[slotIdx].push(kwhToKw(val));
+                }
+            }
+
+            // Compute min, max, avg per slot
+            const slotLabels = [];
+            const minVals = [];
+            const maxVals = [];
+            const avgVals = [];
+
+            for (let s = 0; s < SLOTS_PER_DAY; s++) {
+                const hour = Math.floor(s / 4);
+                const minute = (s % 4) * 15;
+                slotLabels.push(hour.toString().padStart(2, '0') + ':' + minute.toString().padStart(2, '0'));
+
+                const vals = slotValues[s];
+                if (vals.length === 0) {
+                    minVals.push(0); maxVals.push(0); avgVals.push(0);
+                } else {
+                    let min = Infinity, max = -Infinity, sum = 0;
+                    for (const v of vals) {
+                        if (v < min) min = v;
+                        if (v > max) max = v;
+                        sum += v;
+                    }
+                    minVals.push(min);
+                    maxVals.push(max);
+                    avgVals.push(sum / vals.length);
+                }
+            }
+
+            const html = `
+                <h2>Tagesverlauf (Min/Max/Durchschnitt pro 15-Minuten-Slot)</h2>
+                <p style="font-size: 13px; color: #4a5568; margin-bottom: 10px;">
+                    Für jeden 15-Minuten-Slot im Tag wird Minimum, Maximum und Durchschnitt über alle Tage im ausgewählten Zeitraum berechnet.
+                </p>
+                <p style="font-size: 12px; color: #e53e3e; margin-bottom: 10px;">
+                    ⚠️ Zeitangaben sind in UTC. Dies kann von der lokalen Tageszeit abweichen.
+                </p>
+                <div class="chart-container">
+                    <div id="daily-profile-chart" style="height: 400px;"></div>
+                </div>
+            `;
+
+            const container = document.getElementById('daily-profile-section');
+
+            const traces = [
+                {
+                    x: slotLabels,
+                    y: maxVals,
+                    name: 'Maximum',
+                    type: 'scatter',
+                    mode: 'lines+markers',
+                    line: { color: '#e53e3e', width: 2, shape: 'spline' },
+                    marker: { size: 3 },
+                    hovertemplate: 'Max: %{y:.2f} kW<extra></extra>'
+                },
+                {
+                    x: slotLabels,
+                    y: avgVals,
+                    name: 'Durchschnitt',
+                    type: 'scatter',
+                    mode: 'lines',
+                    line: { color: '#2c7a7e', width: 3, shape: 'spline' },
+                    hovertemplate: 'Ø: %{y:.2f} kW<extra></extra>'
+                },
+                {
+                    x: slotLabels,
+                    y: minVals,
+                    name: 'Minimum',
+                    type: 'scatter',
+                    mode: 'lines+markers',
+                    line: { color: '#38a169', width: 2, shape: 'spline' },
+                    marker: { size: 3 },
+                    hovertemplate: 'Min: %{y:.2f} kW<extra></extra>'
+                }
+            ];
+
+            container.innerHTML = html;
+
+            const layout = {
+                xaxis: { title: 'Uhrzeit' },
+                yaxis: { title: 'Leistung (kW)' },
+                font: { size: 12 },
+                height: 400,
+                margin: { t: 30, r: 30, b: 80 },
+            };
+
+            Plotly.newPlot('daily-profile-chart', traces, layout, { displaylogo: false });
+        }
+
+        function renderStats(data) {
+            intervalData = data;
+
+            const container = document.getElementById('stats-container');
+            container.innerHTML = `
+                <div id="grid-draw-section"></div>
+                <div id="internal-sales-section"></div>
+                <div id="internal-draw-section"></div>
+                <div id="total-consumption-section"></div>
+                <div id="daily-profile-section"></div>
+            `;
+
+            renderGridDrawSection(data);
+            renderInternalSalesSection(data);
+            renderInternalDrawSection(data);
+            renderTotalConsumptionSection(data);
+            renderDailyProfileSection(data);
+        }
+
+        async function fetchIntervals() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('error').style.display = 'none';
+            document.getElementById('stats-container').innerHTML = '';
+
+            const start = document.getElementById('dayselect').value;
+            const end = document.getElementById('todayselect').value;
+            const params = new URLSearchParams();
+
+            if (start) {
+                const d = new Date(start);
+                params.append('epoch', Math.floor(d.getTime() / 1000));
+            }
+            if (end) {
+                const d2 = new Date(end);
+                d2.setHours(23, 59, 59, 999);
+                params.append('to', Math.floor(d2.getTime() / 1000));
+            }
+
+            try {
+                const response = await fetch('../api/intervals?' + params.toString());
+                if (!response.ok) {
+                    throw new Error('HTTP ' + response.status);
+                }
+                const json = await response.json();
+                renderStats(json);
+            } catch (e) {
+                console.error('Intervals fetch failed:', e);
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error').textContent = 'Fehler beim Laden der Daten: ' + e.message;
+            }
+
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        async function fetchMeterRange() {
+            try {
+                const response = await fetch('../api/meters');
+                if (response.ok) {
+                    const meter = await response.json();
+                    if (meter.data_range) {
+                        meterDataRange = meter.data_range;
+                        setDefaultDateRange();
+                    }
+                }
+            } catch (e) {
+                console.log('Meter range not available:', e);
+            }
+        }
+
+        function setDefaultDateRange() {
+            if (!meterDataRange) return;
+            var lastDate = new Date(meterDataRange.last_epoch * 1000);
+            var firstDate = new Date(meterDataRange.first_epoch * 1000);
+            var defaultFrom = new Date(lastDate.getTime() - 7 * 86400 * 1000);
+            if (defaultFrom < firstDate) defaultFrom = firstDate;
+
+            var fmt = function(d) {
+                var dd = String(d.getDate()).padStart(2, '0');
+                var mm = String(d.getMonth() + 1).padStart(2, '0');
+                return d.getFullYear() + '-' + mm + '-' + dd;
+            };
+
+            var daySelect = document.getElementById('dayselect');
+            var todaySelect = document.getElementById('todayselect');
+            daySelect.min = fmt(firstDate);
+            daySelect.max = fmt(lastDate);
+            todaySelect.min = fmt(firstDate);
+            todaySelect.max = fmt(lastDate);
+            daySelect.value = fmt(defaultFrom);
+            todaySelect.value = fmt(lastDate);
+        }
+
+        window.onload = function() {
+            var now = new Date();
+            var fmt = function(d) {
+                var dd = String(d.getDate()).padStart(2, '0');
+                var mm = String(d.getMonth() + 1).padStart(2, '0');
+                return d.getFullYear() + '-' + mm + '-' + dd;
+            };
+
+            document.getElementById('dayselect').value = fmt(now);
+            document.getElementById('todayselect').value = fmt(now);
+
+            document.getElementById('Load').onclick = fetchIntervals;
+
+            fetchMeterRange();
+        };
+    </script>
+</body>
+</html>
