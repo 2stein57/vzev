@@ -369,8 +369,9 @@ std::vector<IntervalResult>& VirtualMeterCalculator::calculate(
 
         // sum of all meters, prod, cons
         for(int j = 0; j < n_meters_; j++) {
-            r.prod_sum += pdata_[j][i];
-            r.cons_sum += cdata_[j][i];
+            // 65535 marks a missing readout: must not be added to the sums
+            if (pdata_[j][i] != 65535) r.prod_sum += pdata_[j][i];
+            if (cdata_[j][i] != 65535) r.cons_sum += cdata_[j][i];
         }
 
         r.int_energy = std::min(r.prod_sum, r.cons_sum);
